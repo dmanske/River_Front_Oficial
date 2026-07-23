@@ -228,6 +228,7 @@ export default class LevelGenerator {
       rock.rotation += rock.spin * dt;
       if (rock.y > GAME_CONFIG.height + 50) {
         this.rocks.killAndHide(rock);
+        rock.body.enable = false; // igual aos outros caminhos de destruição
       }
     });
 
@@ -265,9 +266,11 @@ export default class LevelGenerator {
 
     // Rochas: nunca na zona de graça e nunca fechando o canal
     if (!this.inGrace && Math.random() < CFG.rockChance) {
-      const rock = this.rocks.getFirstDead(false);
+      // Reusa uma rocha morta do pool ou cria uma nova (create respeita o maxSize)
+      const rock = this.rocks.getFirstDead(false) || this.rocks.create(0, 0, 'rock');
       if (rock) {
         const x = this.randomXInRiver(spawnY, CFG.minWidth * 0.35);
+        rock.setDepth(3);
         rock.setTexture('rock')
           .setPosition(x, spawnY)
           .setActive(true)
@@ -275,6 +278,7 @@ export default class LevelGenerator {
           .setScale(Phaser.Math.FloatBetween(0.7, 1.1));
         rock.spin = Phaser.Math.FloatBetween(-0.4, 0.4);
         rock.hp = CFG.rockHp;   // vida para ser destruída por projéteis
+        rock.body.enable = true; // rochas recicladas chegam com o corpo desligado
         rock.body.setCircle(18, 8, 4);
         rock.body.reset(x, spawnY);
       }

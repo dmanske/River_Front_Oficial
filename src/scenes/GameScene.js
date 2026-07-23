@@ -161,12 +161,6 @@ export default class GameScene extends Phaser.Scene {
     this.hud.announce('SETOR 1', '#00e5ff', 1200);
     this.hud.announce(this.mission.text, '#9fb3c8', 1600);
 
-    // ---------- DEBUG temporário (remover depois) ----------
-    this.debugText = this.add.text(6, 200, '', {
-      fontFamily: 'monospace', fontSize: '12px', color: '#00ff66',
-      backgroundColor: 'rgba(0,0,0,0.6)', padding: { x: 4, y: 2 },
-    }).setDepth(999).setScrollFactor(0);
-
     // ---------- Zumbido do motor (estilo Atari: drone de baixa frequência procedural) ----------
     this.events.once('shutdown', () => { audioManager.stopAll(); });
   }
@@ -270,25 +264,6 @@ export default class GameScene extends Phaser.Scene {
     }
 
     this.playerProjectiles.getChildren().forEach((p) => p.checkOutOfBounds(CFG.width, CFG.height));
-
-    // ---------- DEBUG temporário ----------
-    if (this.debugText) {
-      const fps = Math.round(this.game.loop.actualFps);
-      const projActive = this.playerProjectiles.getChildren().filter((p) => p.active).length;
-      const enProjActive = this.enemyProjectiles.getChildren().filter((p) => p.active).length;
-      const activeEnemies = this.enemies.filter((e) => e.active).length;
-      // Total de game objects vivos na cena (bom termômetro de vazamento)
-      const totalObjs = this.children.list.length;
-      this.debugText.setText([
-        `FPS: ${fps}   dt(ms): ${Math.round(delta)}`,
-        `objetos na cena: ${totalObjs}`,
-        `proj jogador ativos: ${projActive}`,
-        `proj inimigos ativos: ${enProjActive}`,
-        `emitters: ${this.emitterCount}`,
-        `inimigos ativos: ${activeEnemies}`,
-        `disparados:${this.shotsFired} acertos:${this.shotsHit}`,
-      ].join('\n'));
-    }
     this.enemyProjectiles.getChildren().forEach((p) => {
       p.checkOutOfBounds(CFG.width, CFG.height);
       if (p.active && p.homing) this.steerHomingMissile(p, dt, time);

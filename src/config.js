@@ -166,6 +166,9 @@ export const GAME_CONFIG = {
       fireRateMs: 1800,         // tiros rápidos
       projectileSpeed: 320,
       projectileDamage: 12,
+      trackSpeed: 80,           // perseguição parcial do x do jogador (px/s)
+      burstCount: 3,            // tiros por rajada
+      burstGapMs: 170,          // intervalo entre tiros da rajada
       patrolAmp: 90,            // amplitude do patrulhamento senoidal
       patrolFreq: 1.8,
       dropChance: 0.18,
