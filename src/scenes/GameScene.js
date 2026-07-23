@@ -638,8 +638,9 @@ export default class GameScene extends Phaser.Scene {
   // ==========================================================
   maybeDropPowerUp(x, y, chance) {
     if (Math.random() >= chance * this.mods.luckMult) return; // melhoria de sorte
-    const type = Math.random() < 0.7 ? 'FUEL' : 'DOUBLE_SHOT'; // combustível é vital
-    this.spawnPowerUp(x, y, type);
+    // Combustível vem apenas dos depósitos fixos do rio (maybeSpawnFuel),
+    // como no River Raid original — inimigos dropam só o disparo duplo.
+    this.spawnPowerUp(x, y, 'DOUBLE_SHOT');
   }
 
   spawnPowerUp(x, y, type) {
@@ -660,8 +661,9 @@ export default class GameScene extends Phaser.Scene {
       pu.y += this.scrollSpeed * dt; // desce com o mundo
       pu.wobble(time);
 
-      // Ímã suave ao passar perto
-      if (this.player.alive) {
+      // Ímã suave ao passar perto — só para coletáveis instantâneos;
+      // o depósito de combustível fica fixo no rio (abastece por sobrevoo)
+      if (this.player.alive && pu.type !== 'FUEL') {
         const dx = this.player.x - pu.x;
         const dy = this.player.y - pu.y;
         if (dx * dx + dy * dy < magnetR2) {
