@@ -1,0 +1,380 @@
+// ============================================================
+// SKY STRIKE: RIVER FRONT — configuração central
+// Todo número de gameplay, texto-chave e preset mora aqui.
+// Para renomear o jogo, basta alterar `title`/`subtitle`.
+// ============================================================
+
+export const GAME_CONFIG = {
+  // Identidade (usada no <title>, no menu e nos créditos)
+  title: 'SKY STRIKE',
+  subtitle: 'RIVER FRONT',
+
+  // Resolução lógica (o Scale Manager adapta ao dispositivo)
+  width: 540,
+  height: 960,
+
+  // Paleta da interface (cenários variam por bioma, ver BIOMES)
+  colors: {
+    bg: 0x050d1a,        // fundo escuro azulado
+    cyan: 0x00e5ff,      // elementos tecnológicos
+    green: 0x2ecc71,     // combustível e vida
+    yellow: 0xffd54f,    // alertas
+    red: 0xff5252,       // dano e perigo
+    white: 0xffffff,     // textos principais
+    dimWhite: 0x9fb3c8,  // textos secundários
+  },
+
+  // Aeronave do jogador
+  player: {
+    maxHp: 100,
+    maxFuel: 100,
+    startBombs: 1,
+    invulnerableMs: 1500,       // piscada de invulnerabilidade pós-dano
+    lateralMaxSpeed: 250,       // px/s (controle fino: atravessa o canal em ~1,5s)
+    lateralAccel: 1500,         // px/s² (chega à velocidade máxima em ~0,17s)
+    lateralDrag: 2600,          // px/s² (para rápido ao soltar, sem deslizar)
+    maxTiltDeg: 18,             // inclinação visual ao virar
+    y: 800,                     // posição vertical fixa na tela
+    bodySize: { w: 28, h: 34 }, // caixa de colisão (menor que o sprite, arcade-friendly)
+    bankCrashDamage: 30,        // raspão na margem: dano + recuo (não fatal)
+    obstacleDamage: 35,         // rochas/obstáculos no rio
+    bridgeContactDamage: 50,    // abrir caminho na ponte na base da pancada
+    fuelEmptyCrashMs: 3000,     // sem combustível: segundos até cair
+  },
+
+  // Rolagem do mundo (a "velocidade" da aeronave)
+  scroll: {
+    minSpeed: 120,
+    cruiseSpeed: 200,
+    maxSpeed: 320,
+    accel: 140,                 // px/s² ao acelerar/desacelerar
+  },
+
+  // Arma principal (metralhadora) e disparo duplo
+  weapon: {
+    fireRateMs: 125,            // cadência (~8 tiros/s)
+    projectileSpeed: 700,
+    damage: 10,
+    maxPlayerProjectiles: 30,   // limite simultâneo (pool)
+    doubleShotMs: 20000,        // duração do power-up de disparo duplo
+    doubleShotSpread: 10,       // offset lateral de cada canhão
+  },
+
+  // Bomba de área (Shift / botão dedicado)
+  bomb: {
+    damage: 150,
+    flashMs: 250,
+  },
+
+  // Combustível — mecânica central
+  // Balanceamento (tanque de 100): dreno interpolado entre drainMin
+  // (desacelerando) e drainMax (acelerando) pela fração da velocidade.
+  // Em cruzeiro a fração é 0,4 → dreno ≈1,71/s → ~58 s de voo.
+  // Acelerando: 100/2,5 ≈ 40 s. Desacelerando: 100/1,18 ≈ 85 s.
+  fuel: {
+    drainMin: 1.18,             // /s desacelerando (≈85 s)
+    drainMax: 2.5,              // /s acelerando (≈40 s)
+    capsuleValue: 30,           // recuperação por cápsula (~1/3 do tanque)
+    firstCapsuleMaxDist: 4500,  // 1ª cápsula garantida antes de ~40% do tanque
+    capsuleMaxSpacing: 7000,    // espaçamento máximo entre cápsulas (px)
+    lowFuelWarnAt: 25,          // alerta amarelo/vermelho na HUD
+  },
+
+  // Pontuação
+  score: {
+    survivalPerSec: 5,
+    sectorBonus: 1000,
+  },
+
+  // Combo — abates em sequência dentro da janela multiplicam os pontos
+  combo: {
+    windowMs: 4000,             // tempo máximo entre abates para manter a cadeia
+    maxMult: 10,                // multiplicador máximo (1 + cadeia)
+  },
+
+  // Melhorias oferecidas ao concluir um setor (UpgradeScene).
+  // maxStacks limita quantas vezes cada melhoria pode ser escolhida
+  // por partida (exceto 'bomb', limitada pelo máximo de bombas).
+  upgrades: {
+    choicesPerSector: 3,        // opções apresentadas por vez
+    maxBombs: 5,
+    pool: [
+      { id: 'damage',    label: 'DANO +10%',       desc: 'Metralhadora mais forte',       maxStacks: 5 },
+      { id: 'fuelMax',   label: 'TANQUE +15%',     desc: 'Combustível máximo maior',       maxStacks: 4 },
+      { id: 'drain',     label: 'CONSUMO −10%',    desc: 'Motor mais eficiente',           maxStacks: 4 },
+      { id: 'hp',        label: 'BLINDAGEM +20',   desc: 'Vida máxima +20 e reparo de 20', maxStacks: 3 },
+      { id: 'fireRate',  label: 'CADÊNCIA +10%',   desc: 'Atira mais rápido',              maxStacks: 4 },
+      { id: 'projSpeed', label: 'PROJÉTEIS +15%',  desc: 'Tiros mais velozes',             maxStacks: 3 },
+      { id: 'bomb',      label: '+1 BOMBA',        desc: 'Carga extra de bomba',           maxStacks: 99 },
+      { id: 'luck',      label: 'SORTE +15%',      desc: 'Mais power-ups dos inimigos',    maxStacks: 4 },
+    ],
+  },
+
+  // Chefe — aparece no lugar da ponte comum a cada `everyNSectors`
+  // setores. 3 fases por fração de vida (ver src/entities/Boss.js):
+  // ESCOLTAS (100–66%) → ENXAME DE MÍSSEIS (66–33%) → NÚCLEO EXPOSTO (33–0%).
+  boss: {
+    everyNSectors: 3,
+    name: 'TITAN DREADNOUGHT',
+    hp: 900,
+    score: 5000,
+    contactDamage: 40,
+    bodySize: { w: 130, h: 86 },
+    holdY: 190,               // posição onde o chefe para para lutar
+    enterSpeed: 90,           // px/s ao entrar (antes de travar em holdY)
+    driftSpeed: 40,           // deslocamento lateral durante a luta
+
+    // Fase 1 — torres laterais (mesmo padrão do WARSHIP)
+    gunOffset: 46,
+    fireRateMs: 1300,
+    projectileSpeed: 260,
+    projectileDamage: 14,
+
+    // Fase 2 — enxame de mísseis teleguiados em salvas
+    missileSpeed: 210,
+    missileTurnRate: 2.3,
+    missileLifeMs: 4500,
+    missileDamage: 16,
+    missileSalvoCount: 3,
+    missileGapMs: 380,
+    missileCooldownMs: 3600,
+
+    // Fase 3 — núcleo exposto: cortina de tiros em leque + mais dano recebido
+    coreDamageMult: 1.25,
+    fanShotCount: 5,
+    fanSpreadRad: 0.85,
+    fanCooldownMs: 2400,
+  },
+
+  // Inimigos do MVP — vida, velocidade, dano, padrões e drops configuráveis
+  enemies: {
+    BOAT: {
+      hp: 20,
+      score: 40,
+      contactDamage: 25,
+      fireRateMs: 2200,         // tiro mirado no jogador
+      projectileSpeed: 260,
+      projectileDamage: 10,
+      driftSpeed: 30,           // movimento próprio lateral no rio
+      dropChance: 0.12,
+      bodySize: { w: 44, h: 30 },
+    },
+    HELI: {
+      hp: 15,
+      score: 60,
+      contactDamage: 20,
+      fireRateMs: 1800,         // tiros rápidos
+      projectileSpeed: 320,
+      projectileDamage: 12,
+      patrolAmp: 90,            // amplitude do patrulhamento senoidal
+      patrolFreq: 1.8,
+      dropChance: 0.18,
+      bodySize: { w: 38, h: 32 },
+    },
+    TURRET: {
+      hp: 40,
+      score: 200,
+      contactDamage: 0,         // está nas margens; não encosta no jogador
+      fireRateMs: 2600,
+      projectileSpeed: 200,     // lento e forte
+      projectileDamage: 20,
+      dropChance: 0.2,
+      bodySize: { w: 40, h: 40 },
+    },
+    // Lançador de mísseis: estático na margem, mira (telegraph)
+    // e dispara um míssil teleguiado de giro limitado.
+    MISSILE: {
+      hp: 50,
+      score: 300,
+      contactDamage: 0,         // nas margens, como a TURRET
+      lockRange: 430,           // distância para começar a mirar o jogador
+      telegraphMs: 1700,        // aviso visual antes do disparo
+      fireRateMs: 5200,         // recarga entre mísseis
+      missileSpeed: 260,        // px/s
+      missileTurnRate: 2.5,     // rad/s de giro do míssil teleguiado
+      missileLifeMs: 4000,      // o míssil se autodestrói após esse tempo
+      projectileDamage: 25,
+      dropChance: 0.25,
+      bodySize: { w: 44, h: 40 },
+    },
+    // Navio blindado: casco enorme, vida altíssima (~15× o BOAT),
+    // duas torres com cadências independentes. No máximo 1 ativo.
+    WARSHIP: {
+      hp: 300,
+      score: 1500,
+      contactDamage: 50,
+      fireRateMs: 2100,         // por torre (as duas são escalonadas)
+      gunOffset: 26,            // distância lateral de cada torre ao centro
+      projectileSpeed: 240,
+      projectileDamage: 12,
+      driftSpeed: 16,           // deslocamento lateral lento no rio
+      dropChance: 0.6,          // drop de power-up bem mais generoso
+      bodySize: { w: 84, h: 60 },
+    },
+  },
+
+  // Projéteis inimigos (pool compartilhado)
+  enemyProjectiles: {
+    maxActive: 40,
+  },
+
+  // Ponte destrutível — fim de setor
+  bridge: {
+    modules: 4,
+    moduleHp: 30,
+    moduleScore: 250,
+    contactDamage: 100,         // colidir com a ponte é fatal
+    firstSectorDist: 15000,     // 1ª ponte ~60–90 s de voo
+    sectorDistGrowth: 1.15,     // setores seguintes ficam mais longos
+  },
+
+  // Geração do rio
+  river: {
+    segmentHeight: 120,
+    minWidth: 190,              // canal navegável mínimo garantido
+    maxWidth: 380,
+    startWidth: 380,            // começa largo (graça inicial)
+    widthDrift: 55,             // variação máx. de largura por segmento
+    centerDrift: 70,            // variação máx. do centro por segmento
+    margin: 12,                 // folga interna usada na colisão com margens
+    rockChance: 0.22,           // por segmento (após a graça inicial)
+    rockHp: 30,                 // rochas podem ser destruídas a tiro
+    rockScore: 25,
+    decorationChance: 0.8,
+    graceDist: 4000,            // ~20 s de canal largo e calmo
+  },
+
+  // Power-ups do MVP
+  powerUps: {
+    bobPixels: 6,
+    magnetRadius: 70,           // atração suave ao passar perto
+    types: {
+      FUEL: { weight: 3 },      // mais comum — combustível é vital
+      DOUBLE_SHOT: { weight: 2 },
+    },
+  },
+
+  // Efeitos visuais (limites de partículas)
+  fx: {
+    explosionShards: 8,             // estilhaços por explosão (camada 2)
+    explosionShardsReduced: 4,
+    maxEmitters: 24,
+    cameraShakeMs: 160,
+    cameraShakeIntensity: 0.008,
+  },
+
+  // Dificuldades selecionáveis no menu
+  difficulties: {
+    RECRUTA: {
+      label: 'Recruta',
+      spawnIntervalMult: 1.35,  // menos inimigos
+      enemySpeedMult: 0.9,
+      enemyDamageMult: 0.7,
+      enemyAimSpread: 0.22,     // mira inimiga mais errada (radianos)
+      fuelDrainMult: 0.85,      // mais combustível
+    },
+    PILOTO: {
+      label: 'Piloto',
+      spawnIntervalMult: 1.0,
+      enemySpeedMult: 1.0,
+      enemyDamageMult: 1.0,
+      enemyAimSpread: 0.12,
+      fuelDrainMult: 1.0,
+    },
+    AS: {
+      label: 'Ás',
+      spawnIntervalMult: 0.75,  // mais formações
+      enemySpeedMult: 1.15,
+      enemyDamageMult: 1.3,
+      enemyAimSpread: 0.05,     // mira quase perfeita
+      fuelDrainMult: 1.1,
+    },
+  },
+  defaultDifficulty: 'PILOTO',
+
+  // Rampa de dificuldade dentro da partida (DifficultyManager)
+  difficultyRamp: {
+    baseSpawnIntervalMs: 2400,
+    minSpawnIntervalMs: 900,
+    spawnIntervalPerSector: 0.85,  // multiplicador por setor concluído
+    speedPerSector: 1.08,          // velocidade inimiga por setor
+    maxSpeedMult: 1.6,
+    heliAfterMs: 30000,            // helicópteros entram após 30 s
+    turretAfterSector: 1,          // torres entram a partir do setor 2
+    missileAfterSector: 1,         // lançadores de míssil a partir do setor 2
+    warshipAfterSector: 1,         // navio blindado a partir do setor 2
+    warshipChance: 0.12,           // chance por onda (no máximo 1 ativo)
+  },
+
+  // Tutorial da primeira partida
+  tutorial: {
+    tipDurationMs: 3400,
+    tips: [
+      'Use A e D para pilotar.',
+      'Segure W para acelerar.',
+      'Pressione ESPAÇO para disparar.',
+      'Colete combustível para continuar voando.',
+      'Evite as margens e estruturas.',
+      'Destrua a ponte para concluir o setor.',
+    ],
+  },
+
+  // Persistência local
+  save: {
+    key: 'sky-strike-river-front:v1',
+    version: 1,
+  },
+};
+
+// ============================================================
+// Biomas — arquitetura pronta para os 6 cenários.
+// No MVP apenas `forest` é usado; os demais já declaram cores
+// para implementação futura sem quebrar o LevelGenerator.
+// ============================================================
+export const BIOMES = {
+  forest: {
+    id: 'forest',
+    label: 'Floresta Tropical',
+    water: 0x15497a,
+    waterDark: 0x0d3560,
+    waterFoam: 0x4d9fd6,
+    bank: 0x1e5c31,
+    bankDark: 0x14401f,
+    bankEdge: 0x2e7d46,
+    rock: 0x6b7c85,
+    decorations: ['tree', 'bush'],
+  },
+  // --- Preparados para a fase 2 (cores previstas) ---
+  desert: {
+    id: 'desert', label: 'Deserto', implemented: false,
+    water: 0x1a6a8a, waterDark: 0x0f4a66, waterFoam: 0x63b7d4,
+    bank: 0xc2a05a, bankDark: 0x9a7a3e, bankEdge: 0xd9bc7a, rock: 0x8a6a4a,
+    decorations: [],
+  },
+  arctic: {
+    id: 'arctic', label: 'Região Ártica', implemented: false,
+    water: 0x2a6a9e, waterDark: 0x1a4a76, waterFoam: 0x8fcbe8,
+    bank: 0xdfe9f0, bankDark: 0xb5c6d4, bankEdge: 0xffffff, rock: 0x9fb0bc,
+    decorations: [],
+  },
+  industrial: {
+    id: 'industrial', label: 'Zona Industrial', implemented: false,
+    water: 0x2a4a4a, waterDark: 0x1a3333, waterFoam: 0x4d8080,
+    bank: 0x4a4a52, bankDark: 0x34343c, bankEdge: 0x6a6a75, rock: 0x5a5a63,
+    decorations: [],
+  },
+  volcanic: {
+    id: 'volcanic', label: 'Região Vulcânica', implemented: false,
+    water: 0x8a2a1a, waterDark: 0x661d10, waterFoam: 0xe86a3a,
+    bank: 0x2a2024, bankDark: 0x1a1418, bankEdge: 0x4a3038, rock: 0x3a2a30,
+    decorations: [],
+  },
+  city: {
+    id: 'city', label: 'Megacidade', implemented: false,
+    water: 0x1a3a5e, waterDark: 0x10264a, waterFoam: 0x3a6a9e,
+    bank: 0x2a3040, bankDark: 0x1c2230, bankEdge: 0x3e4a66, rock: 0x4a5468,
+    decorations: [],
+  },
+};
+
+export const DEFAULT_BIOME = 'forest';

@@ -1,0 +1,349 @@
+// ============================================================
+// LevelGenerator — rio procedural por segmentos (esteira).
+// Cada segmento desenha água, margens e decorações; rochas e
+// espuma vivem em pools próprios. A colisão com as margens é
+// analítica via getRiverBoundsAt(y) — nada de polígonos físicos.
+// ============================================================
+
+import { GAME_CONFIG, BIOMES, DEFAULT_BIOME } from '../config.js';
+
+const CFG = GAME_CONFIG.river;
+
+export default class LevelGenerator {
+  constructor(scene, biomeId = DEFAULT_BIOME) {
+    this.scene = scene;
+    this.setBiome(biomeId);
+    this.segments = [];
+    this.distance = 0;         // px percorridos (controla o período de graça)
+    this.spawnAcc = 0;         // acumulador para spawn de rochas/espuma
+    this.foamPool = [];
+
+    // Pool de rochas (obstáculos físicos dentro do rio)
+    this.rocks = scene.physics.add.group({ maxSize: 12 });
+
+    this.buildInitialRiver();
+  }
+
+  setBiome(biomeId) {
+    this.biomeId = biomeId;
+    this.biome = BIOMES[biomeId] || BIOMES[DEFAULT_BIOME];
+  }
+
+  /** Período de graça inicial: canal largo, sem rochas. */
+  get inGrace() {
+    return this.distance < CFG.graceDist;
+  }
+
+  // ----------------------------------------------------------
+  // Construção inicial: cobre a tela inteira + folga acima
+  // ----------------------------------------------------------
+  buildInitialRiver() {
+    const segH = CFG.segmentHeight;
+    const count = Math.ceil(GAME_CONFIG.height / segH) + 2;
+    const cx = GAME_CONFIG.width / 2;
+
+    // A tela nasce com o rio reto e largo (zona segura de partida)
+    let bottomCenter = cx;
+    let bottomWidth = CFG.startWidth;
+
+    for (let i = 0; i < count; i++) {
+      const y = GAME_CONFIG.height - (i + 1) * segH;
+      const drift = i === 0 ? { center: bottomCenter, width: bottomWidth } : this.driftValues(bottomCenter, bottomWidth, true);
+      const seg = this.createSegment(y, drift.center, drift.width, bottomCenter, bottomWidth);
+      this.segments.push(seg);
+      bottomCenter = drift.center;
+      bottomWidth = drift.width;
+    }
+  }
+
+  /** Próximo centro/largura respeitando deriva suave e limites. */
+  driftValues(fromCenter, fromWidth, gentle = false) {
+    const factor = gentle ? 0.3 : 1;
+    let width = fromWidth + Phaser.Math.Between(-CFG.widthDrift, CFG.widthDrift) * factor;
+    width = Phaser.Math.Clamp(width, CFG.minWidth, CFG.maxWidth);
+
+    let center = fromCenter + Phaser.Math.Between(-CFG.centerDrift, CFG.centerDrift) * factor;
+    // Garante que o rio caiba na tela com uma margem mínima de terra
+    const minC = width / 2 + 16;
+    const maxC = GAME_CONFIG.width - width / 2 - 16;
+    center = Phaser.Math.Clamp(center, minC, maxC);
+
+    return { center, width };
+  }
+
+  createSegment(y, centerTop, widthTop, centerBottom, widthBottom) {
+    const graphics = this.scene.add.graphics().setDepth(0);
+    graphics.y = y;
+
+    // Pool fixo de decorações por segmento (reutilizadas a cada reciclagem)
+    const decorations = [];
+    for (let i = 0; i < 3; i++) {
+      const img = this.scene.add.image(-100, -100, 'tree').setDepth(1).setVisible(false);
+      decorations.push(img);
+    }
+
+    const seg = {
+      y, graphics, decorations,
+      centerTop, widthTop, centerBottom, widthBottom,
+    };
+    this.drawSegment(seg);
+    this.placeDecorations(seg);
+    return seg;
+  }
+
+  // ----------------------------------------------------------
+  // Desenho do segmento (coordenadas locais, topo = 0)
+  // ----------------------------------------------------------
+  drawSegment(seg) {
+    const g = seg.graphics;
+    const H = CFG.segmentHeight;
+    const b = this.biome;
+    g.clear();
+
+    const lt = seg.centerTop - seg.widthTop / 2;
+    const rt = seg.centerTop + seg.widthTop / 2;
+    const lb = seg.centerBottom - seg.widthBottom / 2;
+    const rb = seg.centerBottom + seg.widthBottom / 2;
+
+    // Água (base + centro mais profundo)
+    g.fillStyle(b.water, 1);
+    g.fillPoints([{ x: lt, y: 0 }, { x: rt, y: 0 }, { x: rb, y: H + 1 }, { x: lb, y: H + 1 }], true);
+    g.fillStyle(b.waterDark, 0.5);
+    const insetT = seg.widthTop * 0.18;
+    const insetB = seg.widthBottom * 0.18;
+    g.fillPoints([
+      { x: lt + insetT, y: 0 }, { x: rt - insetT, y: 0 },
+      { x: rb - insetB, y: H + 1 }, { x: lb + insetB, y: H + 1 },
+    ], true);
+
+    // Faixas de correnteza
+    g.lineStyle(2, b.waterFoam, 0.16);
+    for (let i = 0; i < 3; i++) {
+      const yy = 10 + i * 40 + Math.random() * 20;
+      const t = yy / H;
+      const xl = Phaser.Math.Linear(lt, lb, t) + 16;
+      const xr = Phaser.Math.Linear(rt, rb, t) - 16;
+      if (xr - xl > 40) {
+        const x1 = xl + Math.random() * (xr - xl) * 0.5;
+        g.lineBetween(x1, yy, x1 + 24 + Math.random() * 30, yy + 3);
+      }
+    }
+
+    // Margens (terra)
+    g.fillStyle(b.bank, 1);
+    g.fillPoints([{ x: 0, y: 0 }, { x: lt, y: 0 }, { x: lb, y: H + 1 }, { x: 0, y: H + 1 }], true);
+    g.fillPoints([
+      { x: rt, y: 0 }, { x: GAME_CONFIG.width, y: 0 },
+      { x: GAME_CONFIG.width, y: H + 1 }, { x: rb, y: H + 1 },
+    ], true);
+
+    // Sombreamento interno da margem (profundidade)
+    g.fillStyle(b.bankDark, 0.55);
+    g.fillPoints([{ x: lt - 14, y: 0 }, { x: lt, y: 0 }, { x: lb, y: H + 1 }, { x: lb - 14, y: H + 1 }], true);
+    g.fillPoints([{ x: rt, y: 0 }, { x: rt + 14, y: 0 }, { x: rb + 14, y: H + 1 }, { x: rb, y: H + 1 }], true);
+
+    // Borda viva (linha de contato água/terra)
+    g.lineStyle(3, b.bankEdge, 0.85);
+    g.lineBetween(lt, 0, lb, H + 1);
+    g.lineBetween(rt, 0, rb, H + 1);
+  }
+
+  /** Árvores/arbustos nas margens (nunca dentro do rio). */
+  placeDecorations(seg) {
+    const H = CFG.segmentHeight;
+    const textures = this.biome.decorations;
+
+    seg.decorations.forEach((img) => {
+      if (textures.length === 0 || Math.random() > CFG.decorationChance) {
+        img.setVisible(false);
+        return;
+      }
+      const yLocal = Math.random() * H;
+      const t = yLocal / H;
+      const leftEdge = Phaser.Math.Linear(seg.centerTop - seg.widthTop / 2, seg.centerBottom - seg.widthBottom / 2, t);
+      const rightEdge = Phaser.Math.Linear(seg.centerTop + seg.widthTop / 2, seg.centerBottom + seg.widthBottom / 2, t);
+
+      const onLeft = Math.random() < 0.5;
+      const marginIn = 26; // distância mínima da água
+      const space = onLeft ? leftEdge - marginIn : GAME_CONFIG.width - rightEdge - marginIn;
+      if (space < 34) { img.setVisible(false); return; } // margem estreita demais
+
+      const x = onLeft
+        ? Phaser.Math.Between(14, Math.max(15, leftEdge - marginIn))
+        : Phaser.Math.Between(Math.min(GAME_CONFIG.width - 15, rightEdge + marginIn), GAME_CONFIG.width - 14);
+
+      img.setTexture(textures[Phaser.Math.Between(0, textures.length - 1)]);
+      img.setPosition(x, seg.y + yLocal);
+      img.setScale(Phaser.Math.FloatBetween(0.8, 1.3));
+      img.setVisible(true);
+    });
+  }
+
+  // ----------------------------------------------------------
+  // Rolagem e reciclagem
+  // ----------------------------------------------------------
+  update(dt, scrollSpeed) {
+    const dy = scrollSpeed * dt;
+    this.distance += dy;
+    this.spawnAcc += dy;
+
+    const segH = CFG.segmentHeight;
+
+    // Move segmentos e decorações
+    for (const seg of this.segments) {
+      seg.y += dy;
+      seg.graphics.y = seg.y;
+      for (const img of seg.decorations) {
+        if (img.visible) img.y += dy;
+      }
+    }
+
+    // Recicla o que saiu pela base: vira o novo topo
+    for (const seg of this.segments) {
+      if (seg.y >= GAME_CONFIG.height) {
+        const top = this.topSegment();
+        const drift = this.driftValues(top.centerTop, top.widthTop, this.inGrace);
+        seg.centerBottom = top.centerTop;
+        seg.widthBottom = top.widthTop;
+        seg.centerTop = drift.center;
+        seg.widthTop = drift.width;
+        seg.y = top.y - segH;
+        seg.graphics.y = seg.y;
+        this.drawSegment(seg);
+        this.placeDecorations(seg);
+        // Reordena para manter a lista crescente em y
+        this.segments.sort((a, b2) => a.y - b2.y);
+      }
+    }
+
+    // Espuma e rochas descem com o mundo
+    for (const foam of this.foamPool) {
+      if (!foam.active) continue;
+      foam.y += dy;
+      if (foam.y > GAME_CONFIG.height + 20) foam.setActive(false).setVisible(false);
+    }
+    this.rocks.getChildren().forEach((rock) => {
+      if (!rock.active) return;
+      rock.y += dy;
+      rock.rotation += rock.spin * dt;
+      if (rock.y > GAME_CONFIG.height + 50) {
+        this.rocks.killAndHide(rock);
+      }
+    });
+
+    // A cada novo segmento de altura, tenta spawnar conteúdo
+    if (this.spawnAcc >= segH) {
+      this.spawnAcc -= segH;
+      this.spawnAmbient();
+    }
+  }
+
+  /** Segmento mais acima (menor y). */
+  topSegment() {
+    let top = this.segments[0];
+    for (const seg of this.segments) if (seg.y < top.y) top = seg;
+    return top;
+  }
+
+  /** Spawn de espuma decorativa e rochas (fora da graça inicial). */
+  spawnAmbient() {
+    const top = this.topSegment();
+    const spawnY = top.y + CFG.segmentHeight / 2;
+
+    // Espuma decorativa
+    let foam = this.foamPool.find((f) => !f.active);
+    if (!foam && this.foamPool.length < 12) {
+      foam = this.scene.add.image(0, 0, 'foam').setDepth(2).setActive(false).setVisible(false);
+      this.foamPool.push(foam);
+    }
+    if (foam) {
+      foam.setPosition(this.randomXInRiver(spawnY, 40), spawnY)
+        .setActive(true).setVisible(true)
+        .setAlpha(Phaser.Math.FloatBetween(0.3, 0.7))
+        .setScale(Phaser.Math.FloatBetween(0.6, 1.4));
+    }
+
+    // Rochas: nunca na zona de graça e nunca fechando o canal
+    if (!this.inGrace && Math.random() < CFG.rockChance) {
+      const rock = this.rocks.getFirstDead(false);
+      if (rock) {
+        const x = this.randomXInRiver(spawnY, CFG.minWidth * 0.35);
+        rock.setTexture('rock')
+          .setPosition(x, spawnY)
+          .setActive(true)
+          .setVisible(true)
+          .setScale(Phaser.Math.FloatBetween(0.7, 1.1));
+        rock.spin = Phaser.Math.FloatBetween(-0.4, 0.4);
+        rock.hp = CFG.rockHp;   // vida para ser destruída por projéteis
+        rock.body.setCircle(18, 8, 4);
+        rock.body.reset(x, spawnY);
+      }
+    }
+  }
+
+  // ----------------------------------------------------------
+  // Consultas de geometria do rio
+  // ----------------------------------------------------------
+
+  /** Limites navegáveis em uma altura y da tela. */
+  getRiverBoundsAt(y) {
+    let seg = this.segments[0];
+    for (const s of this.segments) {
+      if (y >= s.y && y <= s.y + CFG.segmentHeight) { seg = s; break; }
+      if (y < s.y) { seg = s; break; } // acima do primeiro: usa o mais próximo
+      seg = s;                          // abaixo do último: usa o mais baixo
+    }
+    const t = Phaser.Math.Clamp((y - seg.y) / CFG.segmentHeight, 0, 1);
+    const center = Phaser.Math.Linear(seg.centerTop, seg.centerBottom, t);
+    const width = Phaser.Math.Linear(seg.widthTop, seg.widthBottom, t);
+    return { left: center - width / 2, right: center + width / 2, center, width };
+  }
+
+  /** X aleatório dentro do rio na altura y, respeitando uma margem. */
+  randomXInRiver(y, margin = 30) {
+    const b = this.getRiverBoundsAt(y);
+    const left = b.left + margin;
+    const right = b.right - margin;
+    if (right <= left) return b.center;
+    return Phaser.Math.Between(left, right);
+  }
+
+  /** X sobre uma margem (para torres terrestres). side: -1 esq, 1 dir. */
+  bankXAt(y, side, offset = 34) {
+    const b = this.getRiverBoundsAt(y);
+    if (side < 0) {
+      return Math.max(24, b.left - offset);
+    }
+    return Math.min(GAME_CONFIG.width - 24, b.right + offset);
+  }
+
+  /** Reinicia o rio (reencadeia os segmentos de baixo para cima). */
+  reset() {
+    this.distance = 0;
+    this.spawnAcc = 0;
+    this.rocks.clear(true, true);
+    this.foamPool.forEach((f) => f.setActive(false).setVisible(false));
+
+    const segH = CFG.segmentHeight;
+    const ordered = [...this.segments].sort((a, b2) => b2.y - a.y); // base → topo
+    let carryCenter = GAME_CONFIG.width / 2;
+    let carryWidth = CFG.startWidth;
+
+    ordered.forEach((seg, idx) => {
+      seg.centerBottom = carryCenter;
+      seg.widthBottom = carryWidth;
+      const drift = idx === 0
+        ? { center: carryCenter, width: carryWidth }
+        : this.driftValues(carryCenter, carryWidth, true); // reinício suave
+      seg.centerTop = drift.center;
+      seg.widthTop = drift.width;
+      seg.y = GAME_CONFIG.height - (idx + 1) * segH;
+      seg.graphics.y = seg.y;
+      carryCenter = drift.center;
+      carryWidth = drift.width;
+      this.drawSegment(seg);
+      this.placeDecorations(seg);
+    });
+    this.segments.sort((a, b2) => a.y - b2.y);
+  }
+}

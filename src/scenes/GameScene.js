@@ -1,0 +1,1054 @@
+// ============================================================
+// GameScene — a partida. Conecta mundo (LevelGenerator), jogador,
+// inimigos, projéteis, power-ups, ponte, HUD, dificuldade e
+// entrada (teclado + touch). Todas as regras de pontuação, dano,
+// combustível e progressão de setor vivem aqui.
+//
+// Reinício: sempre via scene.start('Game'). Como a cena inteira
+// é recriada, nada se acumula entre partidas (sem listeners ou
+// inimigos duplicados).
+// ============================================================
+
+import { GAME_CONFIG } from '../config.js';
+import saveManager from '../systems/SaveManager.js';
+import audioManager from '../systems/AudioManager.js';
+import LevelGenerator from '../systems/LevelGenerator.js';
+import DifficultyManager from '../systems/DifficultyManager.js';
+import EnemySpawner from '../systems/EnemySpawner.js';
+import CollisionSystem from '../systems/CollisionSystem.js';
+import Player from '../entities/Player.js';
+import Enemy from '../entities/Enemy.js';
+import Projectile from '../entities/Projectile.js';
+import PowerUp, { POWERUP_TYPES } from '../entities/PowerUp.js';
+import Bridge from '../entities/Bridge.js';
+import Boss from '../entities/Boss.js';
+import HUD from '../ui/HUD.js';
+import MobileControls from '../ui/MobileControls.js';
+
+const MAX_ENEMIES_PER_TYPE = 8;
+
+export default class GameScene extends Phaser.Scene {
+  constructor() {
+    super('Game');
+  }
+
+  init(data) {
+    this.difficultyKey = (data && data.difficulty)
+      || saveManager.data.difficulty
+      || GAME_CONFIG.defaultDifficulty;
+  }
+
+  // ==========================================================
+  // Criação
+  // ==========================================================
+  create() {
+    this.audio = audioManager;
+    audioManager.init(this);
+
+    // ---------- Estado da partida ----------
+    this.state = 'playing'; // 'playing' | 'dying'
+    this.score = 0;
+    this.sector = 1;
+    this.kills = 0;
+    this.shotsFired = 0;
+    this.shotsHit = 0;
+    this.fuelCollected = 0;
+    this.bridgesDestroyed = 0;
+    this.bossesDefeated = 0;
+    this.scrollSpeed = GAME_CONFIG.scroll.cruiseSpeed;
+    this.fuelEmptySince = null;
+    this.lowFuelWarned = false;
+    this.startTime = this.time.now;
+    this.nextFireAt = 0;
+    this.emitterCount = 0;
+    this.bombKeyWasDown = false;
+
+    // ---------- Combo de abates ----------
+    this.combo = { chain: 0, expiresAt: 0, max: 1 };
+
+    // ---------- Melhorias da partida (UpgradeScene) ----------
+    // Multiplicadores aplicados em arma, combustível, vida e drops
+    this.mods = {
+      damageMult: 1,
+      fuelMaxMult: 1,
+      drainMult: 1,
+      hpBonus: 0,
+      fireRateMult: 1,
+      projSpeedMult: 1,
+      luckMult: 1,
+    };
+    this.upgradeStacks = {};
+
+    // ---------- Objetivo de missão do setor ----------
+    this.objectivesCompleted = 0;
+    this.mission = this.buildMission(this.sector);
+
+    // ---------- Mundo e dificuldade ----------
+    this.level = new LevelGenerator(this, 'forest');
+    this.difficulty = new DifficultyManager(this.difficultyKey);
+
+    // ---------- Ponte ----------
+    this.bridge = null;
+    this.bridgeCompleted = false;
+    this.bridgeDistance = GAME_CONFIG.bridge.firstSectorDist;
+    this.bridgeGroup = this.physics.add.group();
+
+    // ---------- Chefe (substitui a ponte a cada N setores) ----------
+    this.boss = null;
+    this.bossGroup = this.physics.add.group();
+
+    // ---------- Grupos físicos estáveis (overlaps registrados 1×) ----------
+    this.enemyGroup = this.physics.add.group();
+
+    // ---------- Pools ----------
+    this.playerProjectiles = this.physics.add.group({
+      classType: Projectile,
+      maxSize: GAME_CONFIG.weapon.maxPlayerProjectiles,
+      runChildUpdate: false,
+    });
+    this.enemyProjectiles = this.physics.add.group({
+      classType: Projectile,
+      maxSize: GAME_CONFIG.enemyProjectiles.maxActive,
+      runChildUpdate: false,
+    });
+    this.powerUps = this.physics.add.group({
+      classType: PowerUp,
+      maxSize: 8,
+      runChildUpdate: false,
+    });
+
+    // ---------- Inimigos (wrappers com pool por tipo) ----------
+    this.enemies = [];
+    this.enemyPool = { BOAT: [], HELI: [], TURRET: [], MISSILE: [], WARSHIP: [] };
+
+    // ---------- Jogador ----------
+    this.player = new Player(this, GAME_CONFIG.width / 2, GAME_CONFIG.player.y);
+    this.player.invulnerableUntil = this.time.now + 2000; // graça de spawn
+
+    // ---------- Interface e sistemas ----------
+    this.hud = new HUD(this);
+    this.spawner = new EnemySpawner(this);
+    this.collisionSystem = new CollisionSystem(this);
+
+    // ---------- Entrada unificada ----------
+    this.inputState = {
+      left: false, right: false, up: false, down: false,
+      firing: false, bombPressed: false,
+      joyX: 0, joyY: 0, touchFiring: false,
+    };
+    this.setupKeyboard();
+    this.mobileControls = new MobileControls(this, this.inputState);
+
+    // ---------- Combustível garantido ----------
+    this.nextFuelDist = GAME_CONFIG.fuel.firstCapsuleMaxDist;
+
+    // ---------- Tutorial (apenas na primeira partida) ----------
+    this.tutorial = { active: false, index: 0, timer: null };
+    if (!saveManager.data.tutorialDone) this.startTutorial();
+
+    // ---------- Pontuação e Bônus de Vida Extra (Atari 2600: a cada 10.000 pts) ----------
+    this.nextExtraLifeScore = 10000;
+
+    // ---------- Pontos por sobrevivência ----------
+    this.time.addEvent({
+      delay: 1000,
+      loop: true,
+      callback: () => {
+        if (this.state === 'playing') this.addScore(GAME_CONFIG.score.survivalPerSec);
+      },
+    });
+
+    this.hud.announce('SETOR 1', '#00e5ff', 1200);
+    this.hud.announce(this.mission.text, '#9fb3c8', 1600);
+
+    // ---------- DEBUG temporário (remover depois) ----------
+    this.debugText = this.add.text(6, 200, '', {
+      fontFamily: 'monospace', fontSize: '12px', color: '#00ff66',
+      backgroundColor: 'rgba(0,0,0,0.6)', padding: { x: 4, y: 2 },
+    }).setDepth(999).setScrollFactor(0);
+
+    // ---------- Zumbido do motor (estilo Atari: drone de baixa frequência procedural) ----------
+    this.events.once('shutdown', () => { audioManager.stopAll(); });
+  }
+
+  /** Adiciona pontos de pontuação e verifica marco de 10.000 pts para Vida Extra */
+  addScore(amount) {
+    this.score += amount;
+    if (this.score >= this.nextExtraLifeScore) {
+      this.nextExtraLifeScore += 10000;
+      this.player.heal(35);
+      this.audio.playSectorBonus();
+      this.hud.announce('VIDA EXTRA! (+10.000 PTS)', '#ffd54f', 1800);
+      this.hud.popup(this.player.x, this.player.y - 40, 'VIDA EXTRA (+10.000 PTS)', '#ffd54f');
+    }
+  }
+
+  /** Motor mais agudo/alto ao acelerar, mais grave/baixo ao desacelerar; some ao morrer. */
+  updateEngineSound() {
+    const CFG = GAME_CONFIG.scroll;
+    const frac = Phaser.Math.Clamp((this.scrollSpeed - CFG.minSpeed) / (CFG.maxSpeed - CFG.minSpeed), 0, 1);
+    const alive = this.player.alive && this.state === 'playing';
+    if (alive) {
+      audioManager.updateEngineSpeed(frac);
+    } else {
+      audioManager.stopEngine();
+    }
+  }
+
+  setupKeyboard() {
+    const K = Phaser.Input.Keyboard.KeyCodes;
+    const kb = this.input.keyboard;
+    this.keys = {
+      left: [kb.addKey(K.A), kb.addKey(K.LEFT)],
+      right: [kb.addKey(K.D), kb.addKey(K.RIGHT)],
+      up: [kb.addKey(K.W), kb.addKey(K.UP)],
+      down: [kb.addKey(K.S), kb.addKey(K.DOWN)],
+      fire: [kb.addKey(K.SPACE)],
+      bomb: [kb.addKey(K.SHIFT)],
+    };
+    // Eventos de cena: removidos automaticamente no shutdown
+    kb.on('keydown-ESC', () => this.pauseGame());
+    kb.on('keydown-P', () => this.pauseGame());
+    kb.on('keydown-ENTER', () => this.skipTutorial());
+    kb.on('keydown-M', () => {
+      const muted = audioManager.toggleMute();
+      this.hud.announce(muted ? 'SOM DESLIGADO' : 'SOM LIGADO', '#9fb3c8', 700);
+    });
+  }
+
+  // ==========================================================
+  // Loop principal
+  // ==========================================================
+  update(time, delta) {
+    const dt = Math.min(delta / 1000, 0.05); // protege contra saltos de frame
+    const CFG = GAME_CONFIG;
+
+    this.pollInput();
+    this.difficulty.setSceneTime(time - this.startTime);
+
+    // ---------- Velocidade de rolagem (acelera/desacelera suave) ----------
+    let target = CFG.scroll.cruiseSpeed;
+    if (this.inputState.up) target = CFG.scroll.maxSpeed;
+    else if (this.inputState.down) target = CFG.scroll.minSpeed;
+    if (this.state !== 'playing') target = CFG.scroll.minSpeed * 0.5;
+
+    const accel = CFG.scroll.accel * dt;
+    this.scrollSpeed += Phaser.Math.Clamp(target - this.scrollSpeed, -accel, accel);
+    this.updateEngineSound();
+
+    // ---------- Mundo ----------
+    this.level.update(dt, this.scrollSpeed);
+
+    // ---------- Jogador ----------
+    this.player.update(dt, this.inputState);
+    // Recuo visual da arma volta ao normal sozinho
+    if (this.player.sprite.scaleY < 1) {
+      this.player.sprite.scaleY = Math.min(1, this.player.sprite.scaleY + dt * 3);
+    }
+
+    if (this.state === 'playing') {
+      this.updateFuel(dt, time);
+      this.checkBankCollision();
+      this.updateWeapon(time);
+      this.updateBomb();
+      this.spawner.update(time);
+      this.updateBridge(dt);
+      this.maybeSpawnFuel();
+
+      if (this.boss) {
+        this.boss.update(dt, time, this.scrollSpeed);
+        if (!this.boss.active) this.boss = null;
+      }
+    }
+
+    // ---------- Combo: a cadeia expira fora da janela ----------
+    if (this.combo.chain > 0 && time > this.combo.expiresAt) this.resetCombo();
+
+    // ---------- Entidades ----------
+    for (const enemy of this.enemies) {
+      if (enemy.active) enemy.update(dt, time, this.scrollSpeed);
+    }
+
+    this.playerProjectiles.getChildren().forEach((p) => p.checkOutOfBounds(CFG.width, CFG.height));
+
+    // ---------- DEBUG temporário ----------
+    if (this.debugText) {
+      const fps = Math.round(this.game.loop.actualFps);
+      const projActive = this.playerProjectiles.getChildren().filter((p) => p.active).length;
+      const enProjActive = this.enemyProjectiles.getChildren().filter((p) => p.active).length;
+      const activeEnemies = this.enemies.filter((e) => e.active).length;
+      // Total de game objects vivos na cena (bom termômetro de vazamento)
+      const totalObjs = this.children.list.length;
+      this.debugText.setText([
+        `FPS: ${fps}   dt(ms): ${Math.round(delta)}`,
+        `objetos na cena: ${totalObjs}`,
+        `proj jogador ativos: ${projActive}`,
+        `proj inimigos ativos: ${enProjActive}`,
+        `emitters: ${this.emitterCount}`,
+        `inimigos ativos: ${activeEnemies}`,
+        `disparados:${this.shotsFired} acertos:${this.shotsHit}`,
+      ].join('\n'));
+    }
+    this.enemyProjectiles.getChildren().forEach((p) => {
+      p.checkOutOfBounds(CFG.width, CFG.height);
+      if (p.active && p.homing) this.steerHomingMissile(p, dt, time);
+    });
+    this.updatePowerUps(dt, time);
+
+    // ---------- HUD ----------
+    this.hud.update({
+      hp: this.player.hp,
+      maxHp: this.player.maxHp,
+      fuel: this.player.fuel,
+      maxFuel: this.player.maxFuel,
+      score: Math.floor(this.score),
+      sector: this.sector,
+      bombs: this.player.bombs,
+      doubleShotFraction: this.player.hasDoubleShot(time)
+        ? (this.player.doubleShotUntil - time) / CFG.weapon.doubleShotMs
+        : 0,
+      lowFuel: this.player.alive && this.player.fuel <= CFG.fuel.lowFuelWarnAt,
+      mission: this.missionDisplay(),
+      time,
+    });
+  }
+
+  /** Lê o teclado e combina com o estado vindo dos controles touch. */
+  pollInput() {
+    const s = this.inputState;
+    const k = this.keys;
+    const down = (list) => list.some((key) => key.isDown);
+
+    s.left = down(k.left) || s.joyX < -0.35;
+    s.right = down(k.right) || s.joyX > 0.35;
+    s.up = down(k.up) || s.joyY < -0.5;
+    s.down = down(k.down) || s.joyY > 0.5;
+    s.firing = down(k.fire) || s.touchFiring;
+
+    // Bomba por teclado: dispara uma vez por apertada (edge)
+    const bombDown = down(k.bomb);
+    if (bombDown && !this.bombKeyWasDown) s.bombPressed = true;
+    this.bombKeyWasDown = bombDown;
+  }
+
+  // ==========================================================
+  // Combustível
+  // ==========================================================
+  updateFuel(dt, time) {
+    const CFG = GAME_CONFIG;
+    const f = CFG.fuel;
+
+    // Consumo proporcional à velocidade (acelerar gasta mais)
+    const frac = (this.scrollSpeed - CFG.scroll.minSpeed)
+      / (CFG.scroll.maxSpeed - CFG.scroll.minSpeed);
+    const drain = Phaser.Math.Linear(f.drainMin, f.drainMax, frac)
+      * this.difficulty.getFuelDrainMult()
+      * this.mods.drainMult; // melhoria de consumo
+    this.player.fuel = Math.max(0, this.player.fuel - drain * dt);
+
+    // Reabastecimento contínuo enquanto sobrevoa o galão (igual ao River Raid do Atari)
+    if (this.isOverFuelThisFrame) {
+      this.isOverFuelThisFrame = false;
+      const speedFrac = Phaser.Math.Clamp((this.scrollSpeed - CFG.scroll.minSpeed) / (CFG.scroll.maxSpeed - CFG.scroll.minSpeed), 0, 1);
+      const refuelRate = Phaser.Math.Linear(55, 20, speedFrac);
+
+      const wasFull = this.player.fuel >= GAME_CONFIG.player.maxFuel * 0.95;
+      const gained = this.player.addFuel(refuelRate * dt);
+      this.fuelCollected += gained;
+
+      const isNowFull = this.player.fuel >= GAME_CONFIG.player.maxFuel * 0.95;
+      if (isNowFull) {
+        if (!wasFull) this.audio.playTankFilledSound();
+      } else {
+        this.audio.startRefueling();
+      }
+    } else {
+      this.audio.stopRefueling();
+    }
+
+    if (this.player.fuel <= 0) {
+      if (this.fuelEmptySince === null) {
+        this.fuelEmptySince = time;
+        this.hud.announce('SEM COMBUSTÍVEL!', '#ff5252', 1500);
+        this.audio.playSfx('sfx-fuel-alert');
+      } else if (time - this.fuelEmptySince >= CFG.player.fuelEmptyCrashMs) {
+        this.player.crash();
+        this.onPlayerDeath();
+      }
+      return;
+    }
+
+    this.fuelEmptySince = null;
+    if (!this.lowFuelWarned && this.player.fuel <= f.lowFuelWarnAt) {
+      this.lowFuelWarned = true;
+      this.audio.startFuelWarning();
+    } else if (this.player.fuel > f.lowFuelWarnAt + 10) {
+      this.lowFuelWarned = false;
+      this.audio.stopFuelWarning();
+    }
+  }
+
+  /** Cápsulas de combustível garantidas por distância. */
+  maybeSpawnFuel() {
+    if (this.level.distance < this.nextFuelDist) return;
+    const f = GAME_CONFIG.fuel;
+    this.nextFuelDist = this.level.distance
+      + f.capsuleMaxSpacing * Phaser.Math.FloatBetween(0.8, 1.1);
+    this.spawnPowerUp(this.level.randomXInRiver(40, 60), -30, 'FUEL');
+  }
+
+  // ==========================================================
+  // Colisão com as margens (analítica)
+  // ==========================================================
+  // Margem é uma "parede macia": a aeronave nunca entra na terra;
+  // raspar nela causa dano (uma vez por janela de invulnerabilidade)
+  // e devolve o avião para dentro do canal.
+  checkBankCollision() {
+    if (!this.player.alive) return;
+    const b = this.level.getRiverBoundsAt(this.player.y);
+    const half = GAME_CONFIG.player.bodySize.w / 2;
+    const margin = GAME_CONFIG.river.margin;
+    const minX = b.left + margin + half;
+    const maxX = b.right - margin - half;
+
+    let hitBank = false;
+    if (this.player.x < minX) {
+      this.player.sprite.x = minX;
+      this.player.vx = Math.abs(this.player.vx) * 0.3; // recuo para dentro do rio
+      hitBank = true;
+    } else if (this.player.x > maxX) {
+      this.player.sprite.x = maxX;
+      this.player.vx = -Math.abs(this.player.vx) * 0.3;
+      hitBank = true;
+    }
+
+    if (hitBank) this.damagePlayer(GAME_CONFIG.player.bankCrashDamage);
+  }
+
+  // ==========================================================
+  // Arma e bomba
+  // ==========================================================
+  updateWeapon(time) {
+    const autoFire = saveManager.data.settings.autoFire;
+    if (!this.inputState.firing && !autoFire) return;
+    if (!this.player.alive || time < this.nextFireAt) return;
+
+    const w = GAME_CONFIG.weapon;
+    // Melhorias: cadência maior = intervalo menor
+    this.nextFireAt = time + w.fireRateMs * this.mods.fireRateMult;
+
+    const double = this.player.hasDoubleShot(time);
+    const offsets = double ? [-w.doubleShotSpread, w.doubleShotSpread] : [0];
+    const damage = Math.round(w.damage * this.mods.damageMult);
+    const speed = w.projectileSpeed * this.mods.projSpeedMult;
+
+    for (const off of offsets) {
+      const proj = this.playerProjectiles.get();
+      if (!proj) break; // pool cheio: tiros são descartados
+      proj.fire(this.player.x + off, this.player.y - 20, 0, -speed, damage, true);
+      this.shotsFired += 1;
+    }
+
+    this.player.sprite.scaleY = 0.9; // recuo visual (recupera no update)
+    this.audio.playSfx('sfx-shot');
+  }
+
+  updateBomb() {
+    if (!this.inputState.bombPressed) return;
+    this.inputState.bombPressed = false; // consumido sempre (teclado ou touch)
+    if (!this.player.alive || !this.player.useBomb()) return;
+
+    this.cameras.main.flash(GAME_CONFIG.bomb.flashMs, 255, 255, 200);
+    if (!saveManager.data.settings.reduceShake) this.cameras.main.shake(200, 0.01);
+
+    for (const enemy of this.enemies) {
+      if (enemy.active) this.hitEnemy(enemy, GAME_CONFIG.bomb.damage);
+    }
+    if (this.boss && this.boss.active) this.boss.takeDamage(GAME_CONFIG.bomb.damage);
+    this.enemyProjectiles.getChildren().forEach((p) => p.deactivate());
+    this.audio.playSfx('sfx-explosion-big');
+  }
+
+  // ==========================================================
+  // Inimigos: spawn, dano e morte
+  // ==========================================================
+  spawnEnemy(type, x, y, opts = {}) {
+    let enemy = this.enemyPool[type].find((e) => !e.active);
+    if (!enemy) {
+      if (this.enemyPool[type].length >= MAX_ENEMIES_PER_TYPE) return null;
+      enemy = new Enemy(this, type);
+      this.enemyGroup.add(enemy.sprite);
+      this.enemyPool[type].push(enemy);
+      this.enemies.push(enemy);
+    }
+    return enemy.activate(x, y, opts);
+  }
+
+  fireEnemyProjectile(x, y, vx, vy, damage, opts = {}) {
+    const proj = this.enemyProjectiles.get();
+    if (!proj) return;
+    proj.fire(x, y, vx, vy, damage, false, opts);
+  }
+
+  /** Míssil teleguiado: gira em direção ao jogador com taxa
+   *  limitada e expira após o tempo de vida configurado. */
+  steerHomingMissile(p, dt, time) {
+    if (time > p.expireAt) { p.deactivate(); return; }
+
+    const player = this.player;
+    if (player && player.alive) {
+      const current = Math.atan2(p.body.velocity.y, p.body.velocity.x);
+      const wanted = Math.atan2(player.y - p.y, player.x - p.x);
+      const diff = Phaser.Math.Angle.Wrap(wanted - current);
+      const maxTurn = p.turnRate * dt;
+      const ang = current + Phaser.Math.Clamp(diff, -maxTurn, maxTurn);
+      p.setVelocity(Math.cos(ang) * p.homingSpeed, Math.sin(ang) * p.homingSpeed);
+    }
+    p.rotation = Math.atan2(p.body.velocity.y, p.body.velocity.x) + Math.PI / 2;
+  }
+
+  /** Dano em inimigo (projétil ou bomba). Morte gera pontos e drops. */
+  hitEnemy(enemy, amount) {
+    if (!enemy.active) return;
+    if (!enemy.takeDamage(amount)) return;
+
+    const x = enemy.sprite.x;
+    const y = enemy.sprite.y;
+    enemy.deactivate();
+
+    // ---------- Combo: abate dentro da janela estende a cadeia ----------
+    this.combo.chain += 1;
+    this.combo.expiresAt = this.time.now + GAME_CONFIG.combo.windowMs;
+    const mult = Math.min(1 + this.combo.chain, GAME_CONFIG.combo.maxMult);
+    if (mult > this.combo.max) this.combo.max = mult;
+    this.hud.setCombo(mult);
+
+    const points = enemy.cfg.score * mult;
+    this.explode(x, y, enemy.type === 'WARSHIP' ? 1.6 : 1);
+    this.score += points;
+    this.kills += 1;
+    this.hud.popup(x, y, `+${points}${mult > 1 ? ` ×${mult}` : ''}`, '#ffd54f');
+    this.audio.playSfx('sfx-explosion');
+    this.maybeDropPowerUp(x, y, enemy.cfg.dropChance);
+
+    // ---------- Objetivo de abates ----------
+    if (this.mission.type === 'kills' && !this.mission.done) {
+      this.mission.progress += 1;
+      if (this.mission.progress >= this.mission.target) this.completeMission();
+    }
+  }
+
+  /** Zera a cadeia de combo (dano recebido ou janela expirada). */
+  resetCombo() {
+    this.combo.chain = 0;
+    this.hud.setCombo(0);
+  }
+
+  // ==========================================================
+  // Callbacks do CollisionSystem
+  // ==========================================================
+  onPlayerProjectileHitsEnemy(proj, enemy) {
+    proj.deactivate();
+    this.shotsHit += 1;
+    this.hitEnemy(enemy, proj.damage);
+  }
+
+  onPlayerProjectileHitsRock(proj, rock) {
+    proj.deactivate();
+    this.shotsHit += 1;
+    rock.hp -= proj.damage;
+    rock.setTintFill(0xffffff);
+    this.time.delayedCall(50, () => { if (rock.active) rock.clearTint(); });
+
+    if (rock.hp <= 0) {
+      const x = rock.x;
+      const y = rock.y;
+      this.level.rocks.killAndHide(rock);
+      rock.body.enable = false;
+      this.explode(x, y, 0.7);
+      this.score += GAME_CONFIG.river.rockScore;
+      this.hud.popup(x, y, `+${GAME_CONFIG.river.rockScore}`, '#9fb3c8');
+      this.audio.playSfx('sfx-explosion');
+    }
+  }
+
+  onPlayerProjectileHitsBridge(proj, module) {
+    proj.deactivate();
+    this.shotsHit += 1;
+    if (this.bridge) this.bridge.damageModule(module, proj.damage);
+  }
+
+  onPlayerProjectileHitsBoss(proj, boss) {
+    proj.deactivate();
+    this.shotsHit += 1;
+    boss.takeDamage(proj.damage);
+  }
+
+  onPlayerContactsBoss(boss) {
+    this.damagePlayer(GAME_CONFIG.boss.contactDamage);
+  }
+
+  onEnemyProjectileHitsPlayer(proj) {
+    proj.deactivate();
+    this.damagePlayer(proj.damage);
+  }
+
+  onEnemyContactsPlayer(enemy) {
+    const x = enemy.sprite.x;
+    const y = enemy.sprite.y;
+    const damage = enemy.cfg.contactDamage;
+    // O inimigo se destrói no contato, mas não concede pontos
+    enemy.deactivate();
+    this.explode(x, y, 0.8);
+    this.damagePlayer(damage);
+  }
+
+  onRockContactsPlayer(rock) {
+    this.level.rocks.killAndHide(rock);
+    rock.body.enable = false;
+    this.explode(rock.x, rock.y, 0.8);
+    this.damagePlayer(GAME_CONFIG.player.obstacleDamage);
+  }
+
+  // Bater na ponte destrói o módulo atingido e custa vida pesada,
+  // em vez de morte instantânea — dá para "abrir caminho" na pancada.
+  onBridgeContactsPlayer(module) {
+    if (!this.player.alive) return;
+    if (module && module.active && this.bridge) {
+      this.bridge.damageModule(module, 999);
+    }
+    this.damagePlayer(GAME_CONFIG.player.bridgeContactDamage);
+  }
+
+  onPlayerProjectileHitsPowerUp(proj, powerUp) {
+    proj.deactivate();
+    powerUp.deactivate();
+    this.explode(powerUp.x, powerUp.y, 0.7);
+    this.audio.playExplosion(false);
+    this.addScore(80);
+    this.hud.popup(powerUp.x, powerUp.y, '+80', '#ffd54f');
+  }
+
+  onPlayerCollectsPowerUp(powerUp) {
+    if (!this.player.alive) return;
+    const type = powerUp.type;
+
+    if (type === 'FUEL') {
+      // Sobrevoando o depósito de combustível: ativa a flag de abastecimento contínuo no frame atual
+      this.isOverFuelThisFrame = true;
+    } else if (type === 'DOUBLE_SHOT') {
+      powerUp.deactivate();
+      this.player.addDoubleShot(GAME_CONFIG.weapon.doubleShotMs);
+      this.hud.popup(powerUp.x, powerUp.y, POWERUP_TYPES.DOUBLE_SHOT.label, '#ffd54f');
+      this.audio.playSfx('sfx-powerup');
+    }
+  }
+
+  /** Dano no jogador com feedback (flash, tremor, som). */
+  damagePlayer(amount) {
+    if (!this.player.alive || this.player.isInvulnerable(this.time.now)) return;
+    const died = this.player.takeDamage(amount);
+
+    this.resetCombo(); // receber dano quebra a cadeia de combo
+    this.audio.playSfx('sfx-player-hit');
+    this.cameras.main.flash(120, 255, 60, 60);
+    if (!saveManager.data.settings.reduceShake) {
+      this.cameras.main.shake(GAME_CONFIG.fx.cameraShakeMs, GAME_CONFIG.fx.cameraShakeIntensity);
+    }
+    if (died) this.onPlayerDeath();
+  }
+
+  // ==========================================================
+  // Power-ups
+  // ==========================================================
+  maybeDropPowerUp(x, y, chance) {
+    if (Math.random() >= chance * this.mods.luckMult) return; // melhoria de sorte
+    const type = Math.random() < 0.7 ? 'FUEL' : 'DOUBLE_SHOT'; // combustível é vital
+    this.spawnPowerUp(x, y, type);
+  }
+
+  spawnPowerUp(x, y, type) {
+    const pu = this.powerUps.get();
+    if (!pu) return;
+    pu.spawn(
+      Phaser.Math.Clamp(x, 40, GAME_CONFIG.width - 40),
+      Phaser.Math.Clamp(y, -30, GAME_CONFIG.height - 200),
+      type,
+    );
+  }
+
+  updatePowerUps(dt, time) {
+    const magnetR2 = GAME_CONFIG.powerUps.magnetRadius ** 2;
+    this.powerUps.getChildren().forEach((pu) => {
+      if (!pu.active) return;
+
+      pu.y += this.scrollSpeed * dt; // desce com o mundo
+      pu.wobble(time);
+
+      // Ímã suave ao passar perto
+      if (this.player.alive) {
+        const dx = this.player.x - pu.x;
+        const dy = this.player.y - pu.y;
+        if (dx * dx + dy * dy < magnetR2) {
+          pu.baseX += dx * 2.2 * dt;
+          pu.y += dy * 2.2 * dt;
+        }
+      }
+
+      if (pu.y > GAME_CONFIG.height + 40) pu.deactivate();
+    });
+  }
+
+  // ==========================================================
+  // Ponte e progressão de setor
+  // ==========================================================
+  updateBridge(dt) {
+    if (!this.bridge && !this.boss && this.level.distance >= this.bridgeDistance) {
+      if (this.isBossSector()) {
+        this.spawnBoss();
+      } else {
+        this.bridge = new Bridge(this, -50);
+        this.bridgeCompleted = false;
+        this.hud.announce('PONTE À FRENTE', '#ffd54f', 1300);
+        this.audio.playSfx('sfx-bridge-warning');
+      }
+    }
+
+    if (!this.bridge) return;
+    const anyActive = this.bridge.update(dt, this.scrollSpeed);
+    if (!anyActive) {
+      const escaped = !this.bridgeCompleted;
+      this.bridge = null;
+      if (escaped) {
+        // Passou pela brecha: setor não concluído, próxima ponte mais cedo
+        this.bridgeDistance = this.level.distance + GAME_CONFIG.bridge.firstSectorDist * 0.7;
+      }
+    }
+  }
+
+  // ==========================================================
+  // Chefe — substitui a ponte comum a cada `boss.everyNSectors`
+  // setores (ver src/entities/Boss.js para as 3 fases da luta).
+  // ==========================================================
+  isBossSector() {
+    return this.sector % GAME_CONFIG.boss.everyNSectors === 0;
+  }
+
+  spawnBoss() {
+    if (!this._bossInstance) this._bossInstance = new Boss(this);
+    const x = this.level.randomXInRiver(80, 70);
+    this.boss = this._bossInstance.activate(x, -120);
+  }
+
+  onBossDefeated(x, y) {
+    this.boss = null;
+    this.bossesDefeated += 1;
+    this.hud.popup(x, y, `+${GAME_CONFIG.boss.score}`, '#ffd54f');
+    this.completeSector(GAME_CONFIG.boss.score, 'CHEFE DERROTADO');
+  }
+
+  onBridgeModuleDown(x, y) {
+    this.explode(x, y, 1.2);
+    this.score += GAME_CONFIG.bridge.moduleScore;
+    this.hud.popup(x, y, `+${GAME_CONFIG.bridge.moduleScore}`, '#ffd54f');
+    this.audio.playSfx('sfx-explosion-big');
+    if (!saveManager.data.settings.reduceShake) this.cameras.main.shake(140, 0.006);
+  }
+
+  onBridgeDown() {
+    this.bridgeCompleted = true;
+    this.bridgesDestroyed += 1;
+    this.completeSector(GAME_CONFIG.score.sectorBonus);
+  }
+
+  /** Fluxo comum de fim de setor (ponte destruída ou chefe derrotado). */
+  completeSector(bonus, label = 'SETOR CONCLUÍDO') {
+    this.score += bonus;
+
+    // Objetivo de sobrevivência: concluir o setor vivo completa a missão
+    if (this.mission.type === 'survive' && !this.mission.done) this.completeMission();
+
+    this.sector += 1;
+    this.difficulty.setSector(this.sector);
+    this.mission = this.buildMission(this.sector);
+
+    this.hud.announce(label, '#2ecc71', 1600);
+    this.hud.announce(`SETOR ${this.sector}`, '#00e5ff', 1200);
+    this.hud.announce(this.mission.text, '#9fb3c8', 1600);
+    this.audio.playSfx('sfx-sector');
+
+    // Próxima ponte um pouco mais distante
+    this.bridgeDistance = this.level.distance
+      + GAME_CONFIG.bridge.firstSectorDist
+      * Math.pow(GAME_CONFIG.bridge.sectorDistGrowth, this.sector - 1);
+
+    // Pausa e abre a escolha de melhoria (overlay sobre a partida)
+    this.time.delayedCall(1000, () => {
+      if (this.state !== 'playing') return;
+      this.pauseGameplay();
+      this.scene.launch('Upgrade');
+    });
+  }
+
+  // ==========================================================
+  // Objetivo de missão (um por setor, em ciclo simples)
+  // ==========================================================
+  buildMission(sector) {
+    // Setor 1 fixo; depois alterna: setores pares = abates, ímpares = sobreviver
+    if (sector === 1 || sector % 2 === 0) {
+      const target = sector === 1 ? 10 : 12 + 4 * sector;
+      return {
+        type: 'kills', target, progress: 0, done: false,
+        text: `Destrua ${target} inimigos`,
+      };
+    }
+    return {
+      type: 'survive', target: 1, progress: 0, done: false,
+      text: 'Sobreviva e conclua o setor sem morrer',
+    };
+  }
+
+  completeMission() {
+    this.mission.done = true;
+    this.objectivesCompleted += 1;
+    this.hud.announce('OBJETIVO CUMPRIDO', '#2ecc71', 1300);
+  }
+
+  /** Linha curta do objetivo exibida no topo da HUD. */
+  missionDisplay() {
+    const m = this.mission;
+    if (m.done) return '✓ OBJETIVO CUMPRIDO';
+    if (m.type === 'kills') return `OBJETIVO: ${m.text} (${m.progress}/${m.target})`;
+    return 'OBJETIVO: Sobreviva ao setor';
+  }
+
+  // ==========================================================
+  // Melhorias (aplicadas pela UpgradeScene ao concluir setor)
+  // ==========================================================
+
+  /** A melhoria ainda pode ser oferecida nesta partida? */
+  canOfferUpgrade(id) {
+    if (id === 'bomb') return this.player.bombs < GAME_CONFIG.upgrades.maxBombs;
+    const entry = GAME_CONFIG.upgrades.pool.find((u) => u.id === id);
+    return (this.upgradeStacks[id] || 0) < entry.maxStacks;
+  }
+
+  /** Aplica a melhoria escolhida e registra o stack. */
+  applyUpgrade(id) {
+    const mods = this.mods;
+    const p = this.player;
+    this.upgradeStacks[id] = (this.upgradeStacks[id] || 0) + 1;
+
+    if (id === 'damage') {
+      mods.damageMult += 0.10;
+    } else if (id === 'fuelMax') {
+      mods.fuelMaxMult += 0.15;
+      p.maxFuel = Math.round(GAME_CONFIG.player.maxFuel * mods.fuelMaxMult);
+      p.fuel = Math.min(p.fuel, p.maxFuel); // clamp do valor atual
+    } else if (id === 'drain') {
+      mods.drainMult = Math.max(0.6, mods.drainMult - 0.10);
+    } else if (id === 'hp') {
+      mods.hpBonus += 20;
+      p.maxHp = GAME_CONFIG.player.maxHp + mods.hpBonus;
+      p.hp = Math.min(p.hp + 20, p.maxHp); // cura 20 respeitando o novo máximo
+    } else if (id === 'fireRate') {
+      mods.fireRateMult = Math.max(0.6, mods.fireRateMult - 0.10);
+    } else if (id === 'projSpeed') {
+      mods.projSpeedMult += 0.15;
+    } else if (id === 'bomb') {
+      p.bombs = Math.min(p.bombs + 1, GAME_CONFIG.upgrades.maxBombs);
+    } else if (id === 'luck') {
+      mods.luckMult += 0.15;
+    }
+
+    const entry = GAME_CONFIG.upgrades.pool.find((u) => u.id === id);
+    this.hud.announce(entry.label, '#2ecc71', 1100);
+  }
+
+  // ==========================================================
+  // Explosões em 3 camadas (emitter descartável com teto de
+  // simultâneos; todos respeitam a opção reduzir partículas)
+  // ==========================================================
+  explode(x, y, scale = 1) {
+    const reduced = saveManager.data.settings.reduceParticles;
+    const fx = GAME_CONFIG.fx;
+
+    // Sprite de explosão retro 8-bit de 3 quadros (explosion1 -> explosion2 -> explosion3)
+    if (this.anims.exists('explosion-anim')) {
+      const expSprite = this.add.sprite(x, y, 'explosion1')
+        .setDepth(22)
+        .setScale(1.4 * scale);
+      expSprite.play('explosion-anim');
+      expSprite.once('animationcomplete', () => expSprite.destroy());
+    }
+
+    // Camada 1: flash central (brilho aditivo, vida curta)
+    if (this.emitterCount < fx.maxEmitters) {
+      this.emitterCount += 1;
+      const flash = this.add.particles(x, y, 'particle-dot', {
+        speed: { min: 0, max: 30 * scale },
+        lifespan: { min: 120, max: 220 },
+        scale: { start: 2.2 * scale, end: 0 },
+        alpha: { start: 0.9, end: 0 },
+        tint: [0xffffff, 0xfff2b0],
+        blendMode: 'ADD',
+        emitting: false,
+      });
+      flash.setDepth(21);
+      flash.explode(reduced ? 1 : 3, x, y);
+      this.time.delayedCall(300, () => {
+        this.emitterCount -= 1;
+        flash.destroy();
+      });
+    }
+
+    // Camada 2: estilhaços radiais com gravidade leve
+    if (this.emitterCount < fx.maxEmitters) {
+      this.emitterCount += 1;
+      const shards = this.add.particles(x, y, 'particle-dot', {
+        speed: { min: 60 * scale, max: 220 * scale },
+        angle: { min: 0, max: 360 },
+        gravityY: 140,
+        lifespan: { min: 260, max: 560 },
+        scale: { start: 0.7 * scale, end: 0 },
+        alpha: { start: 1, end: 0 },
+        tint: [0xffd54f, 0xff8c42, 0xff5252],
+        blendMode: 'ADD',
+        emitting: false,
+      });
+      shards.setDepth(20);
+      const count = reduced ? fx.explosionShardsReduced : fx.explosionShards;
+      shards.explode(Math.round(count * scale), x, y);
+      this.time.delayedCall(900, () => {
+        this.emitterCount -= 1;
+        shards.destroy();
+      });
+    }
+
+    // Camada 3: fumaça subindo e desvanecendo
+    if (this.emitterCount < fx.maxEmitters) {
+      this.emitterCount += 1;
+      const smoke = this.add.particles(x, y, 'smoke', {
+        speedY: { min: -60, max: -25 },
+        speedX: { min: -15, max: 15 },
+        lifespan: { min: 500, max: 800 },
+        scale: { start: 0.8 * scale, end: 1.6 * scale },
+        alpha: { start: 0.35, end: 0 },
+        emitting: false,
+      });
+      smoke.setDepth(19);
+      smoke.explode(reduced ? 1 : Phaser.Math.Between(2, 4), x, y);
+      this.time.delayedCall(1000, () => {
+        this.emitterCount -= 1;
+        smoke.destroy();
+      });
+    }
+  }
+
+  // ==========================================================
+  // Tutorial
+  // ==========================================================
+  startTutorial() {
+    this.tutorial.active = true;
+    this.tutorial.index = 0;
+    this.hud.tipBg.setInteractive();
+    this.hud.tipBg.on('pointerdown', () => this.skipTutorial());
+    this.showTutorialTip();
+  }
+
+  showTutorialTip() {
+    const tips = GAME_CONFIG.tutorial.tips;
+    if (this.tutorial.index >= tips.length || this.state !== 'playing') {
+      this.endTutorial();
+      return;
+    }
+    this.hud.showTip(`${tips[this.tutorial.index]}  (ENTER/toque pula)`);
+    this.tutorial.timer = this.time.delayedCall(GAME_CONFIG.tutorial.tipDurationMs, () => {
+      this.tutorial.index += 1;
+      this.showTutorialTip();
+    });
+  }
+
+  skipTutorial() {
+    if (!this.tutorial.active) return;
+    if (this.tutorial.timer) this.tutorial.timer.remove();
+    this.endTutorial();
+  }
+
+  endTutorial() {
+    if (!this.tutorial.active) return;
+    this.tutorial.active = false;
+    this.hud.hideTip();
+    saveManager.setTutorialDone();
+  }
+
+  // ==========================================================
+  // Morte, pausa e fim de jogo
+  // ==========================================================
+  onPlayerDeath() {
+    if (this.state === 'dying') return;
+    this.state = 'dying';
+    this.skipTutorial();
+
+    this.explode(this.player.x, this.player.y, 2);
+    this.audio.playSfx('sfx-explosion-big');
+    if (!saveManager.data.settings.reduceShake) this.cameras.main.shake(350, 0.02);
+
+    this.time.delayedCall(1500, () => this.finishGame());
+  }
+
+  finishGame() {
+    const playTime = this.time.now - this.startTime;
+    const finalScore = Math.floor(this.score);
+    const isRecord = saveManager.setHighScore(finalScore);
+
+    saveManager.addStats({
+      gamesPlayed: 1,
+      bestDistance: Math.floor(this.level.distance),
+      enemiesDestroyed: this.kills,
+      bossesDefeated: this.bossesDefeated,
+      bridgesDestroyed: this.bridgesDestroyed,
+      fuelCollected: this.fuelCollected,
+      totalPlayTimeMs: playTime,
+      shotsFired: this.shotsFired,
+      shotsHit: this.shotsHit,
+      bestCombo: this.combo.max,
+      objectivesCompleted: this.objectivesCompleted,
+    });
+
+    this.scene.start('GameOver', {
+      score: finalScore,
+      highScore: saveManager.data.highScore,
+      isRecord,
+      distance: Math.floor(this.level.distance),
+      sector: this.sector,
+      kills: this.kills,
+      shotsFired: this.shotsFired,
+      shotsHit: this.shotsHit,
+      accuracy: this.shotsFired > 0 ? Math.round((this.shotsHit / this.shotsFired) * 100) : 0,
+      maxCombo: this.combo.max,
+      bridgesDestroyed: this.bridgesDestroyed,
+      bossesDefeated: this.bossesDefeated,
+      fuelCollected: Math.floor(this.fuelCollected),
+      timeMs: playTime,
+      missionDone: this.mission.done,
+      objectivesCompleted: this.objectivesCompleted,
+      difficulty: this.difficultyKey,
+    });
+  }
+
+  pauseGame() {
+    if (this.state !== 'playing' || !this.scene.isActive()) return;
+    this.pauseGameplay();
+    this.scene.launch('Pause', { difficulty: this.difficultyKey });
+  }
+
+  /** Pausa a cena E os sons contínuos (motor, reabastecimento, alerta de
+   *  combustível) — eles são objetos à parte que, senão, continuariam
+   *  tocando/loopando mesmo com o update() da cena congelado. */
+  pauseGameplay() {
+    audioManager.stopAll();
+    this.lowFuelWarned = false; // refaz o gatilho de borda do alerta ao retomar, se o combustível continuar baixo
+    this.scene.pause();
+  }
+}

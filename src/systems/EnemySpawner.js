@@ -1,0 +1,74 @@
+// ============================================================
+// EnemySpawner — decide quando e o que spawnar.
+// Respeita o período de graça inicial, um teto de inimigos
+// ativos e o desbloqueio progressivo de tipos (DifficultyManager).
+// ============================================================
+
+import { GAME_CONFIG } from '../config.js';
+
+const MAX_ACTIVE = 10;
+
+export default class EnemySpawner {
+  constructor(scene) {
+    this.scene = scene;
+    this.nextSpawnAt = 2000; // primeiro spawn logo, mas intervalo dobrado na graça
+  }
+
+  update(time) {
+    if (time < this.nextSpawnAt) return;
+
+    const scene = this.scene;
+    if (scene.boss && scene.boss.active) return; // luta de chefe: sem ondas normais
+    let interval = scene.difficulty.getSpawnInterval() * Phaser.Math.FloatBetween(0.85, 1.2);
+    if (scene.level.inGrace) interval *= 2.2; // começo calmo
+    this.nextSpawnAt = time + interval;
+
+    const activeCount = scene.enemies.reduce((n, e) => n + (e.active ? 1 : 0), 0);
+    if (activeCount >= MAX_ACTIVE) return;
+
+    this.spawnWave();
+  }
+
+  /** Sorteia o tipo disponível e posiciona o spawn. */
+  spawnWave() {
+    const scene = this.scene;
+
+    // Navio blindado: raro, a partir do setor 2, no máximo 1 ativo
+    if (scene.difficulty.warshipUnlocked
+      && Math.random() < GAME_CONFIG.difficultyRamp.warshipChance) {
+      const hasWarship = scene.enemies.some((e) => e.active && e.type === 'WARSHIP');
+      if (!hasWarship) {
+        scene.spawnEnemy('WARSHIP', scene.level.randomXInRiver(-90, 90), -90);
+        return;
+      }
+    }
+
+    // Pesos: barco é a base; míssil entra com peso baixo (raro)
+    const types = ['BOAT', 'BOAT', 'BOAT'];
+    if (scene.difficulty.heliUnlocked) types.push('HELI', 'HELI');
+    if (scene.difficulty.turretUnlocked) types.push('TURRET');
+    if (scene.difficulty.missileUnlocked) types.push('MISSILE');
+
+    const type = types[Phaser.Math.Between(0, types.length - 1)];
+
+    if (type === 'BOAT') {
+      scene.spawnEnemy('BOAT', scene.level.randomXInRiver(60, 50), -60);
+      // 30% de chance de uma patrulha em par
+      if (Math.random() < 0.3) {
+        scene.spawnEnemy('BOAT', scene.level.randomXInRiver(60, 50), -150);
+      }
+    } else if (type === 'HELI') {
+      const side = Math.random() < 0.5 ? -1 : 1;
+      const x = side < 0 ? -50 : GAME_CONFIG.width + 50;
+      scene.spawnEnemy('HELI', x, Phaser.Math.Between(120, 320), { side });
+    } else if (type === 'TURRET') {
+      const side = Math.random() < 0.5 ? -1 : 1;
+      const y = -40;
+      scene.spawnEnemy('TURRET', scene.level.bankXAt(y, side, 30), y, { side });
+    } else if (type === 'MISSILE') {
+      const side = Math.random() < 0.5 ? -1 : 1;
+      const y = -40;
+      scene.spawnEnemy('MISSILE', scene.level.bankXAt(y, side, 30), y, { side });
+    }
+  }
+}

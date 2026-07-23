@@ -1,0 +1,207 @@
+// ============================================================
+// Player — aeronave do jogador: movimento lateral com inércia,
+// inclinação visual, vida, combustível, invulnerabilidade,
+// rastro de partículas e bomba.
+// ============================================================
+
+import { GAME_CONFIG } from '../config.js';
+import saveManager from '../systems/SaveManager.js';
+
+export default class Player {
+  constructor(scene, x, y) {
+    this.scene = scene;
+    this.cfg = GAME_CONFIG.player;
+
+    this.maxHp = this.cfg.maxHp;
+    this.hp = this.maxHp;
+    this.maxFuel = this.cfg.maxFuel;
+    this.fuel = this.maxFuel;
+    this.bombs = this.cfg.startBombs;
+
+    this.vx = 0;
+    this.alive = true;
+    this.invulnerableUntil = 0;
+    this.doubleShotUntil = 0;
+    this.blinkTween = null;
+
+    // Sombra projetada (dá sensação de altitude)
+    this.shadow = scene.add.image(x + 7, y + 18, 'shadow')
+      .setAlpha(0.45)
+      .setDepth(5);
+
+    // Sprite físico principal
+    this.sprite = scene.physics.add.image(x, y, 'player')
+      .setDisplaySize(48, 48)
+      .setDepth(10);
+    this.sprite.body.setSize(this.cfg.bodySize.w, this.cfg.bodySize.h);
+    this.sprite.setCollideWorldBounds(true);
+
+    // Rastro do motor (limitado e sensível à opção de reduzir partículas)
+    const reduced = saveManager.data.settings.reduceParticles;
+    this.trail = scene.add.particles(x, y + 22, 'particle-dot', {
+      speed: { min: 8, max: 30 },
+      angle: { min: 82, max: 98 },
+      lifespan: reduced ? 220 : 380,
+      scale: { start: 0.45, end: 0 },
+      alpha: { start: 0.45, end: 0 },
+      tint: 0x66ccff,
+      frequency: reduced ? 90 : 35,
+      quantity: 1,
+      blendMode: 'ADD',
+    });
+    this.trail.setDepth(4);
+    this.trail.startFollow(this.sprite, 0, 22);
+  }
+
+  get x() { return this.sprite.x; }
+  get y() { return this.sprite.y; }
+
+  isInvulnerable(time) {
+    return time < this.invulnerableUntil;
+  }
+
+  hasDoubleShot(time) {
+    return time < this.doubleShotUntil;
+  }
+
+  // ----------------------------------------------------------
+  // Movimento (input: { left, right }) — a "velocidade" vertical
+  // é controlada pela cena via scrollSpeed.
+  // ----------------------------------------------------------
+  update(dt, input) {
+    if (!this.alive) return;
+    const cfg = this.cfg;
+
+    if (input.left && !input.right) {
+      this.vx -= cfg.lateralAccel * dt;
+    } else if (input.right && !input.left) {
+      this.vx += cfg.lateralAccel * dt;
+    } else {
+      // Inércia moderada: desacelera suavemente ao soltar
+      const sign = Math.sign(this.vx);
+      this.vx -= sign * Math.min(Math.abs(this.vx), cfg.lateralDrag * dt);
+    }
+    this.vx = Phaser.Math.Clamp(this.vx, -cfg.lateralMaxSpeed, cfg.lateralMaxSpeed);
+
+    this.sprite.x += this.vx * dt;
+    // Limites da tela (as margens do rio são verificadas pela cena)
+    if (this.sprite.x < 18) { this.sprite.x = 18; this.vx = 0; }
+    if (this.sprite.x > GAME_CONFIG.width - 18) { this.sprite.x = GAME_CONFIG.width - 18; this.vx = 0; }
+
+    // Inclinação visual proporcional à velocidade lateral
+    const targetAngle = (this.vx / cfg.lateralMaxSpeed) * cfg.maxTiltDeg;
+    this.sprite.angle = Phaser.Math.Linear(this.sprite.angle, targetAngle, Math.min(1, dt * 10));
+
+    // Sombra acompanha com leve atraso angular
+    this.shadow.setPosition(this.sprite.x + 7, this.sprite.y + 18);
+    this.shadow.angle = this.sprite.angle * 0.5;
+  }
+
+  // ----------------------------------------------------------
+  // Dano e morte
+  // ----------------------------------------------------------
+
+  /** Aplica cura / reparo de vida. Retorna a quantidade efetivamente curada. */
+  heal(amount) {
+    if (!this.alive) return 0;
+    const oldHp = this.hp;
+    this.hp = Math.min(this.maxHp, this.hp + amount);
+    return this.hp - oldHp;
+  }
+
+  /** Aplica dano respeitando invulnerabilidade. Retorna true se morreu. */
+  takeDamage(amount) {
+    if (!this.alive || this.isInvulnerable(this.scene.time.now)) return false;
+
+    this.hp = Math.max(0, this.hp - amount);
+    if (this.hp <= 0) {
+      this.die();
+      return true;
+    }
+
+    this.invulnerableUntil = this.scene.time.now + this.cfg.invulnerableMs;
+    this.startBlink();
+    return false;
+  }
+
+  /** Dano fatal direto (queda sem combustível). */
+  crash() {
+    if (!this.alive) return;
+    this.hp = 0;
+    this.die();
+  }
+
+  startBlink() {
+    this.stopBlink();
+    this.blinkTween = this.scene.tweens.add({
+      targets: this.sprite,
+      alpha: { from: 1, to: 0.25 },
+      duration: 110,
+      yoyo: true,
+      repeat: Math.ceil(this.cfg.invulnerableMs / 220),
+      onComplete: () => this.sprite.setAlpha(1),
+    });
+  }
+
+  stopBlink() {
+    if (this.blinkTween) {
+      this.blinkTween.stop();
+      this.blinkTween = null;
+      this.sprite.setAlpha(1);
+    }
+  }
+
+  die() {
+    if (!this.alive) return;
+    this.alive = false;
+    this.stopBlink();
+    this.sprite.setVisible(false);
+    this.sprite.body.enable = false;
+    this.shadow.setVisible(false);
+    this.trail.stop();
+    // A explosão e o fim de jogo são tratados pela GameScene.
+  }
+
+  // ----------------------------------------------------------
+  // Recursos
+  // ----------------------------------------------------------
+  addFuel(amount) {
+    const before = this.fuel;
+    this.fuel = Math.min(this.maxFuel, this.fuel + amount);
+    return this.fuel - before; // quanto realmente recuperou
+  }
+
+  addDoubleShot(durationMs) {
+    this.doubleShotUntil = Math.max(this.scene.time.now, this.doubleShotUntil) + durationMs;
+  }
+
+  useBomb() {
+    if (this.bombs <= 0) return false;
+    this.bombs -= 1;
+    return true;
+  }
+
+  /** Restaura o estado inicial (nova partida sem recriar a cena). */
+  reset() {
+    this.hp = this.maxHp;
+    this.fuel = this.maxFuel;
+    this.bombs = this.cfg.startBombs;
+    this.vx = 0;
+    this.alive = true;
+    this.invulnerableUntil = 0;
+    this.doubleShotUntil = 0;
+    this.stopBlink();
+    this.sprite.setPosition(GAME_CONFIG.width / 2, this.cfg.y)
+      .setVisible(true).setAlpha(1).setAngle(0);
+    this.sprite.body.enable = true;
+    this.shadow.setVisible(true);
+    this.trail.start();
+  }
+
+  destroy() {
+    this.stopBlink();
+    this.trail.destroy();
+    this.shadow.destroy();
+    this.sprite.destroy();
+  }
+}

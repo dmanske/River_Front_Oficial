@@ -1,0 +1,93 @@
+/* ============================================================
+   SKY STRIKE: RIVER FRONT — estilos globais
+   O canvas escala sozinho via Phaser Scale.FIT; aqui cuidamos
+   do palco, do fundo temático e do aviso de orientação.
+   ============================================================ */
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #050d1a;
+  /* Fundo temático discreto nas laterais (visível em desktop) */
+  background-image:
+    radial-gradient(ellipse at 15% 20%, rgba(0, 229, 255, 0.06), transparent 45%),
+    radial-gradient(ellipse at 85% 80%, rgba(0, 229, 255, 0.05), transparent 45%),
+    repeating-linear-gradient(
+      45deg,
+      rgba(255, 255, 255, 0.012) 0px,
+      rgba(255, 255, 255, 0.012) 2px,
+      transparent 2px,
+      transparent 12px
+    );
+  font-family: "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  color: #ffffff;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: none;
+  overscroll-behavior: none;
+}
+
+#game-container {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#game-container canvas {
+  display: block;
+  /* Sombra suave em volta da "tela" do jogo em desktop */
+  box-shadow: 0 0 60px rgba(0, 229, 255, 0.12);
+}
+
+/* ---------- Aviso de orientação (mobile em landscape) ---------- */
+#rotate-overlay {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: rgba(5, 13, 26, 0.97);
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 24px;
+}
+
+.rotate-card {
+  max-width: 320px;
+}
+
+.rotate-icon {
+  font-size: 56px;
+  color: #00e5ff;
+  margin-bottom: 16px;
+  animation: rotate-hint 2s ease-in-out infinite;
+}
+
+#rotate-overlay p {
+  font-size: 18px;
+  line-height: 1.5;
+  color: #ffffff;
+}
+
+@keyframes rotate-hint {
+  0%, 100% { transform: rotate(0deg); }
+  50%      { transform: rotate(90deg); }
+}
+
+/* Só mostra o aviso em telas pequenas deitadas (celular em landscape) */
+@media screen and (orientation: landscape) and (max-height: 540px) and (pointer: coarse) {
+  #rotate-overlay {
+    display: flex;
+  }
+}
