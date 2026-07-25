@@ -65,6 +65,7 @@ export default class GameScene extends Phaser.Scene {
     this.scrollSpeed = GAME_CONFIG.scroll.cruiseSpeed;
     this.fuelEmptySince = null;
     this.lowFuelWarned = false;
+    this.fuelBeepAccum = 0;   // degrau do bipe grave de reabastecimento
     this.startTime = this.time.now;
     this.nextFireAt = 0;
     this.emitterCount = 0;
@@ -228,6 +229,11 @@ export default class GameScene extends Phaser.Scene {
       const muted = audioManager.toggleMute();
       this.hud.announce(muted ? 'SOM DESLIGADO' : 'SOM LIGADO', '#9fb3c8', 700);
     });
+    // Tela cheia também durante a partida (o navegador exige gesto do usuário)
+    kb.on('keydown-F', () => {
+      if (this.scale.isFullscreen) this.scale.stopFullscreen();
+      else this.scale.startFullscreen();
+    });
   }
 
   // ==========================================================
@@ -348,20 +354,21 @@ export default class GameScene extends Phaser.Scene {
       const refuelRate = this.player.maxFuel
         * Phaser.Math.Linear(f.refuelTankPerSecSlow, f.refuelTankPerSecFast, speedFrac);
 
-      // O limiar acompanha o tanque atual (a melhoria TANQUE +15% aumenta maxFuel)
-      const fullAt = this.player.maxFuel * 0.95;
-      const wasFull = this.player.fuel >= fullAt;
       const gained = this.player.addFuel(refuelRate * dt);
       this.fuelCollected += gained;
 
-      const isNowFull = this.player.fuel >= fullAt;
-      if (isNowFull) {
-        if (!wasFull) this.audio.playTankFilledSound();
-      } else {
-        this.audio.startRefueling();
-      }
+      // Bipes no padrão do original: graves acompanhando o ponteiro
+      // subir, agudos repetindo quando o tanque enche.
+      // O limiar é o tanque INTEIRO (não 95%), senão os últimos por cento
+      // enchiam em silêncio e o aviso de "cheio" vinha antes da hora.
+      const isFull = this.player.fuel >= this.player.maxFuel - 0.01;
+      this.fuelBeepAccum = this.audio.updateFuelBeeps(
+        isFull ? 'full' : 'filling',
+        time,
+        this.fuelBeepAccum + gained / this.player.maxFuel,
+      );
     } else {
-      this.audio.stopRefueling();
+      this.fuelBeepAccum = this.audio.updateFuelBeeps('off', time);
     }
 
     if (this.player.fuel <= 0) {
@@ -1239,7 +1246,8 @@ export default class GameScene extends Phaser.Scene {
     this.fuelEmptySince = null;
     this.lowFuelWarned = false;
     this.audio.stopFuelWarning();
-    this.audio.stopRefueling();
+    this.audio.stopFuelBeeps();
+    this.fuelBeepAccum = 0;
     this.resetCombo();
     this.scrollSpeed = GAME_CONFIG.scroll.cruiseSpeed;
     this.nextFireAt = 0;

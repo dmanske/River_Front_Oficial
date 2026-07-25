@@ -90,14 +90,19 @@ export const GAME_CONFIG = {
     //
     // O ganho real depende do tempo de contato, que é a altura do
     // depósito + a do avião dividida pela velocidade de rolagem:
-    //   devagar (120 px/s) → ~0,70 s × 160/s ≈ tanque cheio
-    //   cruzeiro (200 px/s) → ~0,42 s × 118/s ≈ metade do tanque
-    //   acelerado (320 px/s) → ~0,26 s ×  55/s ≈ quase nada
+    //   devagar (120 px/s) → ~1,08 s × 100/s ≈ tanque cheio
+    //   cruzeiro (200 px/s) → ~0,65 s ×  78/s ≈ metade do tanque
+    //   acelerado (320 px/s) → ~0,41 s ×  45/s ≈ quase nada
     // É a escolha do River Raid: desacelerar para encher custa tempo
     // e te deixa exposto, mas é a única forma de completar o tanque.
-    refuelTankPerSecSlow: 1.6,
-    refuelTankPerSecFast: 0.55,
-    depotBody: { w: 30, h: 50 }, // hitbox alta: dá tempo de sobrevoo
+    refuelTankPerSecSlow: 1.0,
+    refuelTankPerSecFast: 0.45,
+    // Depósito ALTO, como no original: é um marco no rio, não um item.
+    // A altura não é só estética — é ela que dá o tempo de sobrevoo, e
+    // é esse tempo que permite os bipes graves se repetirem enquanto o
+    // ponteiro sobe (ver AudioManager, seção 4).
+    depotBody: { w: 56, h: 96 },
+    depotDisplay: { w: 64, h: 112 }, // 2× o sprite original de 32×56
     // O depósito pode ser destruído a tiros por 80 pontos, mas a
     // resistência depende de onde você atira:
     //   • EM CIMA dele (sobrevoando): 1 tiro basta. É o risco do
@@ -405,7 +410,7 @@ export const GAME_CONFIG = {
     extraSpawnChancePerSector: 0.06,
     maxExtraSpawnChance: 0.55,
     heliAfterMs: 30000,            // helicópteros entram após 30 s
-    jetAfterSector: 2,             // caças entram a partir do setor 3
+    jetAfterSector: 1,             // caças entram a partir do setor 2
     turretAfterSector: 1,          // torres entram a partir do setor 2
     missileAfterSector: 1,         // lançadores de míssil a partir do setor 2
     warshipAfterSector: 1,         // navio blindado a partir do setor 2
@@ -500,8 +505,8 @@ export const BIOMES = {
 // ============================================================
 export const AIRCRAFT = {
   retro: [
-    { id: 'yellow', label: 'Amarelo', color: '#e8e84a' }, // cor original
-    { id: 'black', label: 'Preto', color: '#242424' },
+    { id: 'yellow', label: 'Amarelo', color: '#e8e84a' }, // cor original do Atari
+    { id: 'black', label: 'Preto', color: '#000000' },
   ],
   neon: [
     { id: 'interceptor', label: 'Interceptor' },

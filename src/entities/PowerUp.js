@@ -13,6 +13,7 @@ export const POWERUP_TYPES = {
     texture: 'fuel',
     label: '+COMBUSTÍVEL',
     body: GAME_CONFIG.fuel.depotBody,
+    display: GAME_CONFIG.fuel.depotDisplay,
     static: true,
     hp: GAME_CONFIG.fuel.depotHp,
   },
@@ -41,6 +42,16 @@ export default class PowerUp extends Phaser.Physics.Arcade.Image {
     this.hp = cfg.hp;
     this.clearTint();
     this.setTexture(cfg.texture);
+
+    // stopPulse ANTES de definir a escala: ele reseta setScale(1), e o
+    // sprite vem reciclado do pool — podia estar pulsando como outro tipo.
+    this.stopPulse();
+
+    // O depósito é desenhado maior que a textura, em múltiplo inteiro,
+    // para o pixel art não borrar.
+    this.setScale(1);
+    if (cfg.display) this.setDisplaySize(cfg.display.w, cfg.display.h);
+
     this.setPosition(x, y);
     this.setActive(true).setVisible(true);
     this.body.enable = true;
@@ -49,7 +60,6 @@ export default class PowerUp extends Phaser.Physics.Arcade.Image {
 
     // Pulso de "pegue-me" — só nos coletáveis; o depósito é uma
     // instalação e escalar a hitbox atrapalharia o sobrevoo.
-    this.stopPulse();
     if (!cfg.static) {
       this.pulseTween = this.scene.tweens.add({
         targets: this,

@@ -4,7 +4,11 @@
 #
 # Sobe um servidor HTTP local (obrigatório: o jogo usa ES
 # Modules, que não funcionam via file://) e abre o navegador.
-# Se a porta 8000 estiver ocupada, escolhe a próxima livre.
+#
+# O jogo é retrato (540×960). Numa tela widescreen, abas e barra
+# de endereço roubam justamente a altura útil, então abrimos numa
+# janela de aplicativo (sem abas) já no formato certo. Dentro do
+# jogo, F alterna tela cheia de verdade.
 # ============================================================
 
 cd "$(dirname "$0")" || exit 1
@@ -14,32 +18,79 @@ echo "  🎮  SKY STRIKE: RIVER FRONT"
 echo "  ─────────────────────────────────────────────"
 echo ""
 
-if ! command -v python3 >/dev/null 2>&1; then
-  echo "  ❌ python3 não encontrado."
-  echo "     Instale com: xcode-select --install"
+die() {
+  echo "  ❌ $1"
+  [ -n "$2" ] && echo "     $2"
   echo ""
   read -r -p "  Aperte ENTER para fechar."
   exit 1
-fi
+}
 
-if [ ! -f index.html ]; then
-  echo "  ❌ index.html não encontrado em: $(pwd)"
-  echo "     Mantenha o Jogar.command dentro da pasta do jogo."
-  echo ""
-  read -r -p "  Aperte ENTER para fechar."
-  exit 1
-fi
+command -v python3 >/dev/null 2>&1 \
+  || die "python3 não encontrado." "Instale com: xcode-select --install"
 
-# -u: saída sem buffer, para as mensagens aparecerem na hora
+[ -f index.html ] \
+  || die "index.html não encontrado em: $(pwd)" "Mantenha o Jogar.command dentro da pasta do jogo."
+
+# ---------- Porta livre a partir da 8000 ----------
+PORT=$(python3 - <<'PY'
+import socket
+for p in range(8000, 8021):
+    s = socket.socket()
+    try:
+        s.bind(("127.0.0.1", p))
+        s.close()
+        print(p)
+        break
+    except OSError:
+        continue
+PY
+)
+[ -n "$PORT" ] || die "Nenhuma porta livre entre 8000 e 8020." "Feche outros servidores locais e tente de novo."
+URL="http://localhost:$PORT"
+
+# ---------- Janela no formato do jogo (9:16) ----------
+# Altura da área de trabalho via Finder; se falhar, usa um padrão seguro.
+SCREEN_H=$(osascript -e 'tell application "Finder" to get bounds of window of desktop' 2>/dev/null \
+  | awk -F', *' '{print $4}')
+case "$SCREEN_H" in
+  ''|*[!0-9]*) SCREEN_H=900 ;;
+esac
+WIN_H=$((SCREEN_H - 60))
+WIN_W=$((WIN_H * 9 / 16))
+
+CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+EDGE="/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"
+
+open_game() {
+  sleep 1  # dá tempo do servidor aceitar conexões
+  if [ -x "$CHROME" ]; then
+    "$CHROME" --app="$URL" --window-size="$WIN_W,$WIN_H" >/dev/null 2>&1 &
+  elif [ -x "$EDGE" ]; then
+    "$EDGE" --app="$URL" --window-size="$WIN_W,$WIN_H" >/dev/null 2>&1 &
+  else
+    open "$URL"   # navegador padrão (com abas)
+  fi
+}
+open_game &
+
+echo "  ✅ Servidor em $URL"
+if [ -x "$CHROME" ] || [ -x "$EDGE" ]; then
+  echo "  🖥  Janela ${WIN_W}×${WIN_H}, sem abas. Aperte F no jogo para tela cheia."
+else
+  echo "  🖥  Aperte F no jogo para tela cheia."
+fi
+echo "  ⏹  Feche esta janela (ou Ctrl+C) para parar o jogo."
+echo ""
+
+# ---------- Servidor sem cache (F5 sempre pega o código novo) ----------
+export GAME_PORT="$PORT"
 python3 -u - <<'PY'
 import http.server
+import os
 import socketserver
-import sys
-import threading
-import webbrowser
 
-# Servir sem cache: garante que alterações no código apareçam
-# no F5, sem precisar limpar o cache do navegador.
+
 class Handler(http.server.SimpleHTTPRequestHandler):
     def end_headers(self):
         self.send_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
@@ -55,32 +106,10 @@ class Server(socketserver.TCPServer):
     allow_reuse_address = True
 
 
-# Procura a primeira porta livre a partir da 8000
-httpd = None
-for port in range(8000, 8021):
+port = int(os.environ["GAME_PORT"])
+with Server(("127.0.0.1", port), Handler) as httpd:
     try:
-        httpd = Server(("127.0.0.1", port), Handler)
-        break
-    except OSError:
-        continue
-
-if httpd is None:
-    print("  ❌ Nenhuma porta livre entre 8000 e 8020.")
-    print("     Feche outros servidores locais e tente de novo.")
-    input("\n  Aperte ENTER para fechar.")
-    sys.exit(1)
-
-url = f"http://localhost:{port}"
-print(f"  ✅ Servidor rodando em {url}")
-print("  ⏹  Feche esta janela (ou Ctrl+C) para parar o jogo.")
-print("")
-
-# Abre o navegador só depois que o servidor já aceita conexões
-threading.Timer(0.4, lambda: webbrowser.open(url)).start()
-
-try:
-    httpd.serve_forever()
-except KeyboardInterrupt:
-    print("\n  👋 Servidor encerrado. Bom voo!\n")
-    httpd.server_close()
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        print("\n  👋 Servidor encerrado. Bom voo!\n")
 PY

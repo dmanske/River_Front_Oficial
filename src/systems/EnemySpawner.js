@@ -48,10 +48,12 @@ export default class EnemySpawner {
       }
     }
 
-    // Pesos: barco é a base; míssil entra com peso baixo (raro)
+    // Pesos por repetição na lista: barco é a base, míssil é raro.
+    // O caça tem peso 2 (~22% das ondas): com peso 1 ele quase nunca
+    // aparecia, e ele é justamente o inimigo que muda a forma de jogar.
     const types = ['BOAT', 'BOAT', 'BOAT'];
     if (scene.difficulty.heliUnlocked) types.push('HELI', 'HELI');
-    if (scene.difficulty.jetUnlocked) types.push('JET');
+    if (scene.difficulty.jetUnlocked) types.push('JET', 'JET');
     if (scene.difficulty.turretUnlocked) types.push('TURRET');
     if (scene.difficulty.missileUnlocked) types.push('MISSILE');
 

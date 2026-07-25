@@ -204,6 +204,25 @@ export default class MenuScene extends Phaser.Scene {
 
     this.makeButton(cx, 700, 240, 46, 'CONFIGURAÇÕES', () => this.openSettings(), { fontSize: 17 });
     this.makeButton(cx, 752, 240, 46, 'COMO JOGAR', () => this.openHelp(), { fontSize: 17 });
+
+    // Tela cheia. O navegador só permite entrar em tela cheia a partir
+    // de um gesto do usuário, por isso é um botão (e a tecla F) em vez
+    // de algo automático ao abrir o jogo.
+    this.fullscreenBtn = this.makeButton(cx, 826, 240, 42, '', () => this.toggleFullscreen(), { fontSize: 15 });
+    this.refreshFullscreenLabel();
+    this.input.keyboard.on('keydown-F', () => this.toggleFullscreen());
+  }
+
+  toggleFullscreen() {
+    if (this.scale.isFullscreen) this.scale.stopFullscreen();
+    else this.scale.startFullscreen();
+    // O evento de mudança chega no frame seguinte
+    this.time.delayedCall(80, () => this.refreshFullscreenLabel());
+  }
+
+  refreshFullscreenLabel() {
+    if (!this.fullscreenBtn) return;
+    this.fullscreenBtn.setLabel(this.scale.isFullscreen ? 'SAIR DA TELA CHEIA  (F)' : 'TELA CHEIA  (F)');
   }
 
   /**
@@ -525,6 +544,7 @@ export default class MenuScene extends Phaser.Scene {
       ['DISPARAR', 'Barra de espaço'],
       ['BOMBA', 'Shift esquerdo'],
       ['PAUSAR', 'Esc ou P   •   SOM: M'],
+      ['TELA CHEIA', 'F (a qualquer momento)'],
       ['', ''],
       ['NO CELULAR', 'Joystick à esquerda, botões à direita.'],
       ['', ''],

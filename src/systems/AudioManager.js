@@ -11,6 +11,20 @@
 
 import saveManager from './SaveManager.js';
 
+// ---------- Bipes do depósito de combustível ----------
+// Os bipes graves acompanham O PONTEIRO SUBINDO (um bipe por degrau do
+// tanque), não o relógio: quem abastece mais ouve mais bipes, como no
+// original. Com cadência puramente temporal cabiam só ~4 bipes, porque
+// encher o tanque leva menos de um segundo.
+// Os clipes tocam os 135 ms inteiros, com decaimento lento — não têm
+// ataque curto seguido de silêncio (medido no envelope). Por isso o
+// espaçamento mínimo é 160 ms: abaixo disso eles se sobrepõem e o
+// resultado soa como zumbido contínuo, não como bipes distintos.
+const FUEL_BEEP_FILL_STEP = 0.10;    // fração do tanque por bipe grave
+const FUEL_BEEP_MIN_GAP_MS = 160;    // espaçamento mínimo entre bipes
+// Com o tanque cheio nada mais entra, então aí a cadência é temporal.
+const FUEL_BEEP_FULL_GAP_MS = 150;
+
 class AudioManager {
   constructor() {
     this.scene = null;
@@ -26,9 +40,9 @@ class AudioManager {
     this.isEnginePlaying = false;
 
     // ---------- Estado de Reabastecimento ----------
-    this.refuelOsc = null;
-    this.refuelGain = null;
-    this.isRefueling = false;
+    // Bipes do depósito: 'off' | 'filling' | 'full'
+    this.fuelBeepState = 'off';
+    this.nextFuelBeepAt = 0;
 
     // ---------- Estado de Alerta de Combustível ----------
     this.fuelAlertSound = null; // Phaser Sound Object para sfx-fuel-alert.wav
@@ -307,114 +321,116 @@ class AudioManager {
 
   // ============================================================
   // 4. REABASTECIMENTO (Fuel Depot)
-  // Utiliza fuel-up-8bit.wav.
-  // Fallback: Onda Quadrada com sweep ascendente (380 Hz -> 1650 Hz).
+  //
+  // Padrão do River Raid original: sobrevoando o depósito toca um
+  // BIPE GRAVE REPETIDO enquanto o tanque enche; quando enche de vez
+  // e você continua sobre o depósito, os bipes passam a ser AGUDOS.
+  // A troca de tom é o aviso de "cheio" — não existe um som único.
+  //
+  // Os dois clipes que temos são exatamente esse par (medido):
+  //   sfx-powerup.wav      ~490 Hz  -> bipe grave (enchendo)
+  //   sfx-tank-filled.wav ~1002 Hz  -> bipe agudo (cheio), uma oitava acima
+  //
+  // `updateFuelBeeps` é chamado todo frame pela GameScene com o estado
+  // atual; a cadência dos bipes é decidida aqui.
   // ============================================================
-  playRefuelChirp() {
+
+  /** Um bipe curto. `high` = tanque cheio (tom uma oitava acima). */
+  playFuelBeep(high) {
     if (this.isMuted) return;
 
-    if (this.has('sfx-powerup') && this.scene) {
-      // Reproduz 2 sequências completas (8 bipes em série) para o som de combustível durar bastante
-      for (let i = 0; i < 8; i++) {
-        this.scene.time.delayedCall(i * 80, () => {
-          if (this.scene && !this.isMuted) {
-            this.scene.sound.play('sfx-powerup', { volume: this.sfxVolume * 0.55 });
-          }
-        });
-      }
-      return;
+    const key = high ? 'sfx-tank-filled' : 'sfx-powerup';
+    if (this.playClip(key, { volume: this.sfxVolume * 0.5 })) return;
+
+    // Fallback sintetizado: quadrada curta, mesma relação de oitava
+    const ctx = this.ensureAudioContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(high ? 1000 : 490, now);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.22 * this.sfxVolume, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.09);
+
+    osc.connect(gain);
+    gain.connect(this.sfxGain);
+    osc.start(now);
+    osc.stop(now + 0.1);
+    osc.onended = () => { osc.disconnect(); gain.disconnect(); };
+  }
+
+  /**
+   * Mantém os bipes do depósito.
+   *
+   * `state`      — 'off' (fora do depósito) | 'filling' | 'full'
+   * `timeMs`     — tempo da cena (this.time.now)
+   * `fillAccum`  — fração do tanque acumulada desde o último bipe grave
+   *
+   * Retorna o novo `fillAccum`, já descontando o que virou bipe. Quem
+   * acumula é a GameScene (é ela que sabe quanto combustível entrou);
+   * quem decide se toca é daqui.
+   */
+  updateFuelBeeps(state, timeMs, fillAccum = 0) {
+    if (state === 'off' || this.isMuted) {
+      this.stopFuelBeeps();
+      return 0;
     }
+
+    // Trocar de grave para agudo reinicia a cadência: assim a mudança
+    // de tom cai no tempo certo e fica audível como "encheu".
+    if (state !== this.fuelBeepState) {
+      this.fuelBeepState = state;
+      this.nextFuelBeepAt = 0;
+    }
+
+    if (timeMs < this.nextFuelBeepAt) return fillAccum;
+
+    if (state === 'filling') {
+      if (fillAccum < FUEL_BEEP_FILL_STEP) return fillAccum; // degrau ainda não completou
+      this.nextFuelBeepAt = timeMs + FUEL_BEEP_MIN_GAP_MS;
+      this.playFuelBeep(false);
+      return fillAccum - FUEL_BEEP_FILL_STEP;
+    }
+
+    this.nextFuelBeepAt = timeMs + FUEL_BEEP_FULL_GAP_MS;
+    this.playFuelBeep(true);
+    return 0;
+  }
+
+  /** Silencia os bipes (sair do depósito, pausar, morrer). */
+  stopFuelBeeps() {
+    this.fuelBeepState = 'off';
+    this.nextFuelBeepAt = 0;
+  }
+
+  /**
+   * Som de coletar um power-up (disparo duplo, melhoria).
+   * Antes eram 8 bipes em série — era o antigo som de reabastecimento
+   * reaproveitado. Agora que o depósito tem os bipes próprios dele,
+   * pegar um item é um bipe só.
+   */
+  playPickup() {
+    if (this.playClip('sfx-powerup', { volume: this.sfxVolume * 0.7 })) return;
 
     const ctx = this.ensureAudioContext();
     if (!ctx) return;
-
     const now = ctx.currentTime;
-    for (let i = 0; i < 6; i++) {
-      const start = now + i * 0.05;
-      const osc = ctx.createOscillator();
-      osc.type = 'square';
-      osc.frequency.setValueAtTime(1000 + i * 140, start);
+    const osc = ctx.createOscillator();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(700, now);
+    osc.frequency.linearRampToValueAtTime(1250, now + 0.1);
 
-      const gain = ctx.createGain();
-      const vol = 0.25 * this.sfxVolume;
-      gain.gain.setValueAtTime(vol, start);
-      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.045);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.25 * this.sfxVolume, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.13);
 
-      osc.connect(gain);
-      gain.connect(this.sfxGain);
-
-      osc.start(start);
-      osc.stop(start + 0.048);
-
-      osc.onended = () => {
-        osc.disconnect();
-        gain.disconnect();
-      };
-    }
-  }
-
-  startRefueling() {
-    if (this.isRefueling || this.isMuted) return;
-    this.isRefueling = true;
-
-    if (this.has('sfx-powerup') && this.scene) {
-      if (!this.refuelSound) {
-        this.refuelSound = this.scene.sound.add('sfx-powerup', { loop: true, volume: this.sfxVolume * 0.55 });
-        this.refuelSound.play();
-      }
-      return;
-    }
-
-    const ctx = this.ensureAudioContext();
-    if (!ctx) return;
-
-    const now = ctx.currentTime;
-
-    this.refuelOsc = ctx.createOscillator();
-    this.refuelOsc.type = 'square';
-    this.refuelOsc.frequency.setValueAtTime(380, now);
-    this.refuelOsc.frequency.linearRampToValueAtTime(1650, now + 1.6);
-
-    this.refuelGain = ctx.createGain();
-    const vol = 0.28 * this.sfxVolume;
-    this.refuelGain.gain.setValueAtTime(vol, now);
-
-    this.refuelOsc.connect(this.refuelGain);
-    this.refuelGain.connect(this.sfxGain);
-
-    this.refuelOsc.start(now);
-  }
-
-  stopRefueling() {
-    if (!this.isRefueling) return;
-    this.isRefueling = false;
-
-    if (this.refuelSound) {
-      try {
-        this.refuelSound.stop();
-        this.refuelSound.destroy();
-      } catch (e) {}
-      this.refuelSound = null;
-    }
-
-    if (this.refuelGain && this.ctx) {
-      const now = this.ctx.currentTime;
-      this.refuelGain.gain.setValueAtTime(this.refuelGain.gain.value, now);
-      this.refuelGain.gain.linearRampToValueAtTime(0.0001, now + 0.015);
-
-      const osc = this.refuelOsc;
-      const gain = this.refuelGain;
-      setTimeout(() => {
-        try {
-          osc.stop();
-          osc.disconnect();
-          gain.disconnect();
-        } catch (e) {}
-      }, 25);
-    }
-
-    this.refuelOsc = null;
-    this.refuelGain = null;
+    osc.connect(gain);
+    gain.connect(this.sfxGain);
+    osc.start(now);
+    osc.stop(now + 0.14);
+    osc.onended = () => { osc.disconnect(); gain.disconnect(); };
   }
 
   // ============================================================
@@ -575,11 +591,6 @@ class AudioManager {
     };
   }
 
-  playTankFilledSound() {
-    if (this.playClip('sfx-tank-filled')) return;
-    this.playSectorBonus();
-  }
-
   // ============================================================
   // COMPATIBILIDADE BACKWARDS COM PLAYSFX E PLAYMUSIC
   // ============================================================
@@ -598,10 +609,7 @@ class AudioManager {
         this.playExplosion(true);
         break;
       case 'sfx-powerup':
-        this.playRefuelChirp();
-        break;
-      case 'sfx-tank-filled':
-        this.playTankFilledSound();
+        this.playPickup();
         break;
       case 'sfx-player-hit':
         this.playPlayerHit();
@@ -626,7 +634,7 @@ class AudioManager {
 
   stopAll() {
     this.stopEngine();
-    this.stopRefueling();
+    this.stopFuelBeeps();
     this.stopFuelWarning();
   }
 
