@@ -1,6 +1,11 @@
 // ============================================================
-// Boss — chefe TITAN DREADNOUGHT, spawnado pela GameScene no
-// lugar da ponte comum a cada `boss.everyNSectors` setores.
+// Boss — chefe spawnado pela GameScene no lugar da ponte comum
+// a cada `boss.everyNSectors` setores.
+//
+// Cada encontro usa a próxima VARIANTE de GAME_CONFIG.boss.variants
+// (nome, cor do casco e perfil de ataque próprios), então o segundo
+// chefe não é o primeiro com mais vida.
+//
 // Entra pelo topo, trava em `holdY` e luta em 3 fases por
 // fração de vida (ver GAME_CONFIG.boss):
 //   FASE 1 — ESCOLTAS: duas torres laterais disparam tiros
@@ -48,10 +53,16 @@ export default class Boss {
     this.nextFanAt = 0;
   }
 
-  /** Ativa o chefe no topo da tela, acima do canal. */
-  activate(x, y) {
+  /**
+   * Ativa o chefe no topo da tela, acima do canal.
+   * `encounter` é o número do encontro (1º, 2º, 3º…) e escolhe a variante.
+   */
+  activate(x, y, encounter = 1) {
+    const variants = this.cfg.variants;
+    this.variant = variants[(Math.max(1, encounter) - 1) % variants.length];
+
     const hpMult = this.scene.difficulty ? this.scene.difficulty.getHpMult() : 1;
-    this.maxHp = Math.round(this.cfg.hp * hpMult);
+    this.maxHp = Math.round(this.cfg.hp * hpMult * this.variant.hpMult);
     this.hp = this.maxHp;
     this.phase = 1;
     this.active = true;
@@ -63,7 +74,7 @@ export default class Boss {
       .setActive(true)
       .setVisible(true)
       .setAlpha(1)
-      .clearTint();
+      .setTint(this.variant.tint);
     this.sprite.body.enable = true;
     this.sprite.body.setSize(this.cfg.bodySize.w, this.cfg.bodySize.h);
     this.sprite.body.reset(x, y);
@@ -77,9 +88,14 @@ export default class Boss {
     this.missilesLeft = 0;
     this.nextFanAt = 0;
 
-    this.scene.hud.showBossBar(this.cfg.name);
-    this.scene.hud.announce(`CHEFE: ${this.cfg.name}`, '#ff5252', 1800);
+    this.scene.hud.showBossBar(this.variant.name);
+    this.scene.hud.announce(`CHEFE: ${this.variant.name}`, '#ff5252', 1800);
     return this;
+  }
+
+  /** Cadência das torres já com o perfil da variante. */
+  get fireRateMs() {
+    return this.cfg.fireRateMs * this.variant.fireRateMult;
   }
 
   /** Atualização por frame, chamada pela GameScene enquanto `active`. */
@@ -93,14 +109,14 @@ export default class Boss {
         s.y = this.cfg.holdY;
         this.state = 'fighting';
         this.nextFireAt = time + 900;
-        this.nextFireAtB = time + 900 + this.cfg.fireRateMs / 2;
+        this.nextFireAtB = time + 900 + this.fireRateMs / 2;
         this.nextSalvoAt = time + this.cfg.missileCooldownMs;
         this.nextFanAt = time + this.cfg.fanCooldownMs;
       }
     } else if (this.state === 'fighting') {
       const bounds = this.scene.level.getRiverBoundsAt(s.y);
       const half = this.cfg.bodySize.w / 2 - 14;
-      s.x += this.driftDir * this.cfg.driftSpeed * dt;
+      s.x += this.driftDir * this.cfg.driftSpeed * this.variant.driftMult * dt;
       if (s.x < bounds.left + half) { s.x = bounds.left + half; this.driftDir = 1; }
       if (s.x > bounds.right - half) { s.x = bounds.right - half; this.driftDir = -1; }
 
@@ -131,7 +147,7 @@ export default class Boss {
     } else if (n === 3) {
       this.scene.hud.announce('NÚCLEO EXPOSTO', '#ff5252', 1300);
       this.core.setVisible(true);
-      this.sprite.setTint(0xffc8c8);
+      this.sprite.setTint(0xffc8c8);  // núcleo exposto: casco esquenta
     }
   }
 
@@ -139,11 +155,11 @@ export default class Boss {
   updatePhase1(time) {
     const cfg = this.cfg;
     if (time >= this.nextFireAt) {
-      this.nextFireAt = time + cfg.fireRateMs;
+      this.nextFireAt = time + this.fireRateMs;
       this.fireAimedFrom(-cfg.gunOffset, time);
     }
     if (time >= this.nextFireAtB) {
-      this.nextFireAtB = time + cfg.fireRateMs;
+      this.nextFireAtB = time + this.fireRateMs;
       this.fireAimedFrom(cfg.gunOffset, time);
     }
   }
@@ -152,7 +168,7 @@ export default class Boss {
   updatePhase2(time) {
     const cfg = this.cfg;
     if (time >= this.nextFireAt) {
-      this.nextFireAt = time + cfg.fireRateMs * 1.6;
+      this.nextFireAt = time + this.fireRateMs * 1.6;
       this.fireAimedFrom(this.driftDir >= 0 ? -cfg.gunOffset : cfg.gunOffset, time);
     }
 
@@ -163,7 +179,7 @@ export default class Boss {
         this.fireMissile();
       }
     } else if (time >= this.nextSalvoAt) {
-      this.missilesLeft = cfg.missileSalvoCount;
+      this.missilesLeft = cfg.missileSalvoCount + this.variant.missileSalvoBonus;
       this.nextMissileShotAt = time;
       this.nextSalvoAt = time + cfg.missileCooldownMs;
     }
@@ -173,11 +189,11 @@ export default class Boss {
   updatePhase3(time) {
     const cfg = this.cfg;
     if (time >= this.nextFireAt) {
-      this.nextFireAt = time + cfg.fireRateMs * 0.8;
+      this.nextFireAt = time + this.fireRateMs * 0.8;
       this.fireAimedFrom(-cfg.gunOffset, time);
     }
     if (time >= this.nextFireAtB) {
-      this.nextFireAtB = time + cfg.fireRateMs * 0.8;
+      this.nextFireAtB = time + this.fireRateMs * 0.8;
       this.fireAimedFrom(cfg.gunOffset, time);
     }
     if (time >= this.nextFanAt) {
@@ -242,7 +258,7 @@ export default class Boss {
     const x = this.sprite.x;
     const y = this.sprite.y + 20;
     const base = Math.PI / 2; // para baixo
-    const n = cfg.fanShotCount;
+    const n = cfg.fanShotCount + this.variant.fanShotBonus;
 
     for (let i = 0; i < n; i++) {
       const t = n === 1 ? 0.5 : i / (n - 1);
@@ -263,10 +279,11 @@ export default class Boss {
     this.hp -= amount * mult;
     this.scene.hud.updateBossBar(Math.max(0, this.hp / this.maxHp));
 
+    // O flash volta para a cor da variante (ou para o tom da fase 3)
     this.sprite.setTintFill(0xffffff);
     this.scene.time.delayedCall(60, () => {
-      if (this.active && this.state === 'fighting' && this.phase !== 3) this.sprite.clearTint();
-      else if (this.active && this.state === 'fighting') this.sprite.setTint(0xffc8c8);
+      if (!this.active || this.state !== 'fighting') return;
+      this.sprite.setTint(this.phase === 3 ? 0xffc8c8 : this.variant.tint);
     });
 
     if (this.hp <= 0) {

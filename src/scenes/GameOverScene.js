@@ -6,8 +6,7 @@
 import { GAME_CONFIG } from '../config.js';
 import audioManager from '../systems/AudioManager.js';
 import textButton from '../ui/textButton.js';
-
-const FONT = '"Segoe UI", Arial, sans-serif';
+import themeManager from '../systems/ThemeManager.js';
 
 export default class GameOverScene extends Phaser.Scene {
   constructor() {
@@ -20,6 +19,7 @@ export default class GameOverScene extends Phaser.Scene {
 
   create() {
     audioManager.init(this);
+    themeManager.applyToCamera(this.cameras.main);
 
     const W = GAME_CONFIG.width;
     const H = GAME_CONFIG.height;
@@ -30,13 +30,13 @@ export default class GameOverScene extends Phaser.Scene {
       .setStrokeStyle(2, GAME_CONFIG.colors.red, 0.6);
 
     this.add.text(W / 2, 110, 'FIM DE JOGO', {
-      fontFamily: FONT, fontSize: '36px', fontStyle: 'bold', color: '#ff5252',
+      fontFamily: themeManager.font, fontSize: '36px', fontStyle: 'bold', color: '#ff5252',
     }).setOrigin(0.5);
 
     // Selo de recorde (pisca discretamente)
     if (s.isRecord) {
       const record = this.add.text(W / 2, 154, '★ NOVO RECORDE! ★', {
-        fontFamily: FONT, fontSize: '20px', fontStyle: 'bold', color: '#ffd54f',
+        fontFamily: themeManager.font, fontSize: '20px', fontStyle: 'bold', color: '#ffd54f',
       }).setOrigin(0.5);
       this.tweens.add({
         targets: record, alpha: 0.35, duration: 500, yoyo: true, repeat: -1,
@@ -44,10 +44,10 @@ export default class GameOverScene extends Phaser.Scene {
     }
 
     this.add.text(W / 2, 200, `${(s.score || 0).toLocaleString('pt-BR')}`, {
-      fontFamily: FONT, fontSize: '46px', fontStyle: 'bold', color: '#ffffff',
+      fontFamily: themeManager.font, fontSize: '46px', fontStyle: 'bold', color: '#ffffff',
     }).setOrigin(0.5);
     this.add.text(W / 2, 238, `RECORDE  ${(s.highScore || 0).toLocaleString('pt-BR')}`, {
-      fontFamily: FONT, fontSize: '15px', color: '#9fb3c8',
+      fontFamily: themeManager.font, fontSize: '15px', color: '#9fb3c8',
     }).setOrigin(0.5);
 
     // ---------- Estatísticas detalhadas da partida ----------
@@ -69,10 +69,10 @@ export default class GameOverScene extends Phaser.Scene {
     rows.forEach(([label, value, color], i) => {
       const y = 292 + i * 38;
       this.add.text(W / 2 - 190, y, label, {
-        fontFamily: FONT, fontSize: '13px', color: '#9fb3c8',
+        fontFamily: themeManager.font, fontSize: '13px', color: '#9fb3c8',
       }).setOrigin(0, 0.5);
       this.add.text(W / 2 + 190, y, value, {
-        fontFamily: FONT, fontSize: '13px', fontStyle: 'bold', color: color || '#ffffff',
+        fontFamily: themeManager.font, fontSize: '13px', fontStyle: 'bold', color: color || '#ffffff',
       }).setOrigin(1, 0.5);
     });
 

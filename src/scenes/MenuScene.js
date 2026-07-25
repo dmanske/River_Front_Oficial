@@ -1,22 +1,43 @@
 // ============================================================
-// MenuScene — tela inicial: título centralizado, Jogar,
-// seleção de dificuldade, Configurações, Como Jogar, recorde
-// e créditos, sobre um fundo animado de água e sobrevoos.
+// MenuScene — tela inicial: título, Jogar, seleção de dificuldade,
+// seleção de ESTILO VISUAL, Configurações, Como Jogar, recorde e
+// créditos, sobre um fundo animado de água e sobrevoos.
+//
+// Trocar o estilo visual regenera todas as texturas e reinicia
+// esta cena (ver selectTheme), então o menu já aparece na arte
+// nova — é a prévia do tema escolhido.
 // ============================================================
 
 import { GAME_CONFIG } from '../config.js';
 import saveManager from '../systems/SaveManager.js';
 import audioManager from '../systems/AudioManager.js';
-
-const C = GAME_CONFIG.colors;
+import themeManager, { THEMES } from '../systems/ThemeManager.js';
+import TextureFactory from '../systems/TextureFactory.js';
 
 export default class MenuScene extends Phaser.Scene {
   constructor() {
     super('Menu');
   }
 
+  init(data) {
+    // Sinalizado por selectTheme: a arte é refeita antes de montar a tela
+    this.regenerateArt = !!(data && data.regenerateArt);
+  }
+
   create() {
+    if (this.regenerateArt) {
+      const factory = new TextureFactory(this);
+      factory.clear();
+      factory.generate();
+    }
+
     audioManager.init(this);
+    themeManager.applyToCamera(this.cameras.main);
+
+    // Atalhos do tema ativo, usados por toda a cena
+    this.font = themeManager.font;
+    this.ui = themeManager.ui;
+    this.radius = themeManager.current.roundedUi ? 10 : 0;
 
     this.overlay = null; // painel modal aberto (configurações/ajuda)
     this.buildBackground();
@@ -33,9 +54,11 @@ export default class MenuScene extends Phaser.Scene {
     const g = this.add.graphics();
     g.fillGradientStyle(0x0a1a30, 0x0a1a30, 0x050d1a, 0x050d1a, 1);
     g.fillRect(0, 0, GAME_CONFIG.width, GAME_CONFIG.height);
-    // Brilho ciano difuso no centro
-    g.fillStyle(0x00e5ff, 0.045);
-    g.fillCircle(GAME_CONFIG.width / 2, 300, 260);
+    // O halo difuso é assinatura do tema neon; o retrô é chapado
+    if (themeManager.current.uiGlow) {
+      g.fillStyle(this.ui.accent, 0.045);
+      g.fillCircle(GAME_CONFIG.width / 2, 300, 260);
+    }
 
     // Espuma à deriva (pool simples atualizado no update)
     this.foamPool = [];
@@ -82,30 +105,31 @@ export default class MenuScene extends Phaser.Scene {
   buildTitle() {
     const cx = GAME_CONFIG.width / 2;
 
-    this.titleText = this.add.text(cx, 150, GAME_CONFIG.title, {
-      fontFamily: '"Segoe UI", Arial, sans-serif',
+    this.titleText = this.add.text(cx, 138, GAME_CONFIG.title, {
+      fontFamily: this.font,
       fontSize: '58px',
       fontStyle: 'bold',
-      color: '#00e5ff',
+      color: this.ui.accentText,
       stroke: '#050d1a',
       strokeThickness: 6,
     }).setOrigin(0.5);
-    this.titleText.setShadow(0, 0, '#00e5ff', 18, true, true);
+    if (themeManager.current.uiGlow) {
+      this.titleText.setShadow(0, 0, this.ui.accentText, 18, true, true);
+    }
 
-    this.add.text(cx, 205, GAME_CONFIG.subtitle, {
-      fontFamily: '"Segoe UI", Arial, sans-serif',
+    this.add.text(cx, 190, GAME_CONFIG.subtitle, {
+      fontFamily: this.font,
       fontSize: '26px',
       color: '#ffd54f',
-      letterSpacing: 10,
     }).setOrigin(0.5);
 
     // Linhas decorativas
     const g = this.add.graphics();
-    g.lineStyle(2, C.cyan, 0.6);
-    g.lineBetween(cx - 190, 235, cx + 190, 235);
-    g.fillStyle(C.cyan, 1);
-    g.fillTriangle(cx - 196, 235, cx - 186, 231, cx - 186, 239);
-    g.fillTriangle(cx + 196, 235, cx + 186, 231, cx + 186, 239);
+    g.lineStyle(2, this.ui.accent, 0.6);
+    g.lineBetween(cx - 190, 220, cx + 190, 220);
+    g.fillStyle(this.ui.accent, 1);
+    g.fillTriangle(cx - 196, 220, cx - 186, 216, cx - 186, 224);
+    g.fillTriangle(cx + 196, 220, cx + 186, 216, cx + 186, 224);
 
     // Pulso discreto do título
     this.tweens.add({
@@ -119,10 +143,10 @@ export default class MenuScene extends Phaser.Scene {
 
     // Recorde
     const hs = saveManager.data.highScore;
-    this.add.text(cx, 262, hs > 0 ? `RECORDE: ${hs.toLocaleString('pt-BR')}` : 'Nenhum recorde ainda — boa primeira missão!', {
-      fontFamily: '"Segoe UI", Arial, sans-serif',
+    this.add.text(cx, 246, hs > 0 ? `RECORDE: ${hs.toLocaleString('pt-BR')}` : 'Nenhum recorde ainda — boa primeira missão!', {
+      fontFamily: this.font,
       fontSize: '16px',
-      color: hs > 0 ? '#2ecc71' : '#9fb3c8',
+      color: hs > 0 ? '#2ecc71' : this.ui.dimText,
     }).setOrigin(0.5);
   }
 
@@ -132,39 +156,56 @@ export default class MenuScene extends Phaser.Scene {
   buildMenu() {
     const cx = GAME_CONFIG.width / 2;
 
-    this.makeButton(cx, 340, 240, 54, 'JOGAR', () => this.startGame(), { primary: true, fontSize: 24 });
+    this.makeButton(cx, 320, 240, 54, 'JOGAR', () => this.startGame(), { primary: true, fontSize: 24 });
 
-    // Seleção de dificuldade
-    this.add.text(cx, 420, 'DIFICULDADE', {
-      fontFamily: '"Segoe UI", Arial, sans-serif',
-      fontSize: '14px',
-      color: '#9fb3c8',
-    }).setOrigin(0.5);
-
+    // ---------- Dificuldade ----------
+    this.sectionLabel(cx, 392, 'DIFICULDADE');
     this.diffButtons = {};
-    const keys = Object.keys(GAME_CONFIG.difficulties);
-    keys.forEach((key, i) => {
+    Object.keys(GAME_CONFIG.difficulties).forEach((key, i) => {
       const x = cx + (i - 1) * 130;
-      this.diffButtons[key] = this.makeButton(x, 458, 120, 40,
+      this.diffButtons[key] = this.makeButton(x, 428, 120, 40,
         GAME_CONFIG.difficulties[key].label,
         () => this.selectDifficulty(key),
         { fontSize: 16 });
     });
     this.refreshDifficultyButtons();
 
-    this.makeButton(cx, 540, 240, 46, 'CONFIGURAÇÕES', () => this.openSettings(), { fontSize: 17 });
-    this.makeButton(cx, 598, 240, 46, 'COMO JOGAR', () => this.openHelp(), { fontSize: 17 });
+    // ---------- Estilo visual ----------
+    this.sectionLabel(cx, 488, 'ESTILO VISUAL');
+    this.themeButtons = {};
+    const themeKeys = Object.keys(THEMES);
+    themeKeys.forEach((key, i) => {
+      const x = cx + (i - (themeKeys.length - 1) / 2) * 190;
+      this.themeButtons[key] = this.makeButton(x, 524, 180, 42,
+        THEMES[key].label,
+        () => this.selectTheme(key),
+        { fontSize: 15 });
+    });
+
+    this.themeHint = this.add.text(cx, 558, themeManager.current.hint, {
+      fontFamily: this.font, fontSize: '12px', color: this.ui.dimText,
+    }).setOrigin(0.5);
+    this.refreshThemeButtons();
+
+    this.makeButton(cx, 616, 240, 46, 'CONFIGURAÇÕES', () => this.openSettings(), { fontSize: 17 });
+    this.makeButton(cx, 672, 240, 46, 'COMO JOGAR', () => this.openHelp(), { fontSize: 17 });
+  }
+
+  sectionLabel(x, y, text) {
+    return this.add.text(x, y, text, {
+      fontFamily: this.font, fontSize: '14px', color: this.ui.dimText,
+    }).setOrigin(0.5);
   }
 
   buildFooter() {
     const cx = GAME_CONFIG.width / 2;
-    this.add.text(cx, 910, `${GAME_CONFIG.title}: ${GAME_CONFIG.subtitle} — MVP`, {
-      fontFamily: '"Segoe UI", Arial, sans-serif',
+    this.add.text(cx, 910, `${GAME_CONFIG.title}: ${GAME_CONFIG.subtitle}`, {
+      fontFamily: this.font,
       fontSize: '13px',
-      color: '#9fb3c8',
+      color: this.ui.dimText,
     }).setOrigin(0.5);
-    this.add.text(cx, 932, 'Arte placeholder procedural • sem assets externos', {
-      fontFamily: '"Segoe UI", Arial, sans-serif',
+    this.add.text(cx, 932, 'Homenagem a Carol Shaw e ao River Raid (1982)', {
+      fontFamily: this.font,
       fontSize: '12px',
       color: '#5a6a7a',
     }).setOrigin(0.5);
@@ -182,6 +223,20 @@ export default class MenuScene extends Phaser.Scene {
     });
   }
 
+  /** Troca o estilo visual: refaz as texturas e remonta o menu. */
+  selectTheme(key) {
+    if (!themeManager.set(key)) return; // já era o tema ativo
+    this.closeOverlay();
+    this.scene.restart({ regenerateArt: true });
+  }
+
+  refreshThemeButtons() {
+    const current = themeManager.id;
+    Object.entries(this.themeButtons).forEach(([key, btn]) => {
+      btn.setToggleState(key === current);
+    });
+  }
+
   startGame() {
     this.scene.start('Game', { difficulty: saveManager.data.difficulty });
   }
@@ -190,10 +245,11 @@ export default class MenuScene extends Phaser.Scene {
   // Fábrica de botões (retângulo + texto + estados visuais)
   // ----------------------------------------------------------
   makeButton(x, y, w, h, label, onClick, opts = {}) {
+    const accent = this.ui.accent;
     const container = this.add.container(x, y);
     const bg = this.add.graphics();
     const text = this.add.text(0, 0, label, {
-      fontFamily: '"Segoe UI", Arial, sans-serif',
+      fontFamily: this.font,
       fontSize: `${opts.fontSize || 18}px`,
       fontStyle: 'bold',
       color: opts.primary ? '#050d1a' : '#ffffff',
@@ -204,18 +260,17 @@ export default class MenuScene extends Phaser.Scene {
     const draw = (state) => {
       bg.clear();
       const primary = opts.primary;
-      let fill = primary ? C.cyan : 0x0e2438;
-      let alpha = 1;
+      let fill = primary ? accent : 0x0e2438;
       let lineAlpha = primary ? 1 : 0.55;
 
       if (state === 'hover') { lineAlpha = 1; if (!primary) fill = 0x16344e; }
       if (state === 'down') { fill = primary ? 0x00b8cc : 0x0a1a2c; }
       if (state === 'active') { fill = 0x16344e; lineAlpha = 1; }
 
-      bg.fillStyle(fill, alpha);
-      bg.fillRoundedRect(-w / 2, -h / 2, w, h, 10);
-      bg.lineStyle(2, C.cyan, lineAlpha);
-      bg.strokeRoundedRect(-w / 2, -h / 2, w, h, 10);
+      bg.fillStyle(fill, 1);
+      bg.fillRoundedRect(-w / 2, -h / 2, w, h, this.radius);
+      bg.lineStyle(2, accent, lineAlpha);
+      bg.strokeRoundedRect(-w / 2, -h / 2, w, h, this.radius);
     };
     draw('normal');
 
@@ -232,7 +287,7 @@ export default class MenuScene extends Phaser.Scene {
       onClick();
     });
 
-    // API extra para botões de seleção (dificuldade) e labels dinâmicos
+    // API extra para botões de seleção (dificuldade/estilo) e labels dinâmicos
     container.setToggleState = (isActive) => {
       toggleActive = isActive;
       draw(isActive ? 'active' : 'normal');
@@ -256,15 +311,15 @@ export default class MenuScene extends Phaser.Scene {
       .setInteractive(); // bloqueia cliques no fundo
     const panel = this.add.graphics();
     panel.fillStyle(0x0a1a30, 0.98);
-    panel.fillRoundedRect(cx - 230, cy - height / 2, 460, height, 14);
-    panel.lineStyle(2, C.cyan, 0.7);
-    panel.strokeRoundedRect(cx - 230, cy - height / 2, 460, height, 14);
+    panel.fillRoundedRect(cx - 230, cy - height / 2, 460, height, this.radius + 4);
+    panel.lineStyle(2, this.ui.accent, 0.7);
+    panel.strokeRoundedRect(cx - 230, cy - height / 2, 460, height, this.radius + 4);
 
     const title = this.add.text(cx, cy - height / 2 + 34, titleText, {
-      fontFamily: '"Segoe UI", Arial, sans-serif',
+      fontFamily: this.font,
       fontSize: '22px',
       fontStyle: 'bold',
-      color: '#00e5ff',
+      color: this.ui.accentText,
     }).setOrigin(0.5);
 
     container.add([dim, panel, title]);
@@ -286,13 +341,13 @@ export default class MenuScene extends Phaser.Scene {
     const rowY = (i) => top + i * 50;
 
     const label = (text, i) => this.add.text(cx - 205, rowY(i), text, {
-      fontFamily: '"Segoe UI", Arial, sans-serif', fontSize: '16px', color: '#ffffff',
+      fontFamily: this.font, fontSize: '16px', color: '#ffffff',
     }).setOrigin(0, 0.5);
 
     // Linha de volume com steppers [−] valor [+]
     const volumeRow = (name, key, i) => {
       const value = this.add.text(cx + 68, rowY(i), '', {
-        fontFamily: '"Segoe UI", Arial, sans-serif', fontSize: '16px', color: '#ffd54f',
+        fontFamily: this.font, fontSize: '16px', color: '#ffd54f',
       }).setOrigin(0.5);
       const refresh = () => {
         value.setText(`${Math.round(saveManager.data.settings[key] * 100)}%`);
@@ -313,12 +368,12 @@ export default class MenuScene extends Phaser.Scene {
     // Linha de toggle (LIGADO/DESLIGADO)
     const toggleRow = (name, key, i) => {
       const value = this.add.text(0, 0, '', {
-        fontFamily: '"Segoe UI", Arial, sans-serif', fontSize: '13px', fontStyle: 'bold',
+        fontFamily: this.font, fontSize: '13px', fontStyle: 'bold',
       }).setOrigin(0.5);
       const refresh = () => {
         const on = saveManager.data.settings[key];
         value.setText(on ? 'LIGADO' : 'DESLIGADO');
-        value.setColor(on ? '#2ecc71' : '#9fb3c8');
+        value.setColor(on ? '#2ecc71' : this.ui.dimText);
       };
       const btn = this.makeButton(cx + 68, rowY(i), 112, 32, '', () => {
         saveManager.setSetting(key, !saveManager.data.settings[key]);
@@ -331,17 +386,24 @@ export default class MenuScene extends Phaser.Scene {
     };
 
     volumeRow('Volume geral', 'masterVolume', row++);
-    volumeRow('Música', 'musicVolume', row++);
     volumeRow('Efeitos sonoros', 'sfxVolume', row++);
     toggleRow('Mudo', 'muted', row++);
     toggleRow('Reduzir tremor', 'reduceShake', row++);
     toggleRow('Reduzir partículas', 'reduceParticles', row++);
     toggleRow('Disparo automático', 'autoFire', row++);
 
+    // Estilo visual também acessível aqui (atalho para o do menu)
+    const themeBtn = this.makeButton(cx + 68, rowY(row), 112, 32, '', () => {
+      this.selectTheme(themeManager.nextId());
+    }, { fontSize: 12 });
+    themeBtn.setLabel(themeManager.current.label);
+    container.add([label('Estilo visual', row), themeBtn]);
+    row++;
+
     // Apagar dados com confirmação em duas etapas
     let armed = false;
     let armTimer = null;
-    const eraseBtn = this.makeButton(cx, rowY(row) + 16, 250, 40, 'APAGAR DADOS SALVOS', () => {
+    const eraseBtn = this.makeButton(cx, rowY(row) + 8, 250, 40, 'APAGAR DADOS SALVOS', () => {
       if (!armed) {
         armed = true;
         eraseBtn.setLabel('CONFIRMAR EXCLUSÃO?');
@@ -353,7 +415,7 @@ export default class MenuScene extends Phaser.Scene {
       }
       if (armTimer) armTimer.remove();
       saveManager.eraseAll();
-      this.scene.restart();
+      this.scene.restart({ regenerateArt: true });
     }, { fontSize: 15 });
     container.add(eraseBtn);
 
@@ -365,10 +427,10 @@ export default class MenuScene extends Phaser.Scene {
     const bg = this.add.graphics();
     bg.fillStyle(0x16344e, 1);
     bg.fillCircle(0, 0, 16);
-    bg.lineStyle(2, C.cyan, 0.7);
+    bg.lineStyle(2, this.ui.accent, 0.7);
     bg.strokeCircle(0, 0, 16);
     const t = this.add.text(0, -1, symbol, {
-      fontFamily: '"Segoe UI", Arial, sans-serif', fontSize: '20px', fontStyle: 'bold', color: '#00e5ff',
+      fontFamily: this.font, fontSize: '20px', fontStyle: 'bold', color: this.ui.accentText,
     }).setOrigin(0.5);
     btn.add([bg, t]);
     btn.setSize(32, 32);
@@ -392,18 +454,18 @@ export default class MenuScene extends Phaser.Scene {
       ['', 'gerencie o combustível e derrube a ponte'],
       ['', 'para concluir o setor.'],
       ['', ''],
-      ['DICA', 'Sem combustível o motor falha:'],
-      ['', 'colete as cápsulas verdes!'],
+      ['DICA', 'Sobrevoe os depósitos FUEL para'],
+      ['', 'reabastecer — devagar enche mais rápido.'],
     ];
 
     const textObjs = lines.map(([k, v], i) => {
       const y = cy - 236 + i * 30;
       const keyText = this.add.text(cx - 200, y, k, {
-        fontFamily: '"Segoe UI", Arial, sans-serif', fontSize: '15px',
+        fontFamily: this.font, fontSize: '15px',
         fontStyle: 'bold', color: '#ffd54f',
       }).setOrigin(0, 0.5);
       const valText = this.add.text(cx - 88, y, v, {
-        fontFamily: '"Segoe UI", Arial, sans-serif', fontSize: '15px', color: '#ffffff',
+        fontFamily: this.font, fontSize: '15px', color: '#ffffff',
       }).setOrigin(0, 0.5);
       return [keyText, valText];
     }).flat();

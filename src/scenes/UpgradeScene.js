@@ -9,8 +9,7 @@
 import { GAME_CONFIG } from '../config.js';
 import audioManager from '../systems/AudioManager.js';
 import textButton from '../ui/textButton.js';
-
-const FONT = '"Segoe UI", Arial, sans-serif';
+import themeManager from '../systems/ThemeManager.js';
 
 export default class UpgradeScene extends Phaser.Scene {
   constructor() {
@@ -19,6 +18,7 @@ export default class UpgradeScene extends Phaser.Scene {
 
   create() {
     audioManager.init(this);
+    themeManager.applyToCamera(this.cameras.main);
     // A cena é reaproveitada (não recriada) a cada setor concluído: sem
     // isto, "chosen" ficava true da vez anterior e travava a seleção.
     this.chosen = false;
@@ -31,10 +31,10 @@ export default class UpgradeScene extends Phaser.Scene {
       .setStrokeStyle(2, GAME_CONFIG.colors.green, 0.7);
 
     this.add.text(W / 2, H / 2 - 196, 'SETOR CONCLUÍDO', {
-      fontFamily: FONT, fontSize: '24px', fontStyle: 'bold', color: '#2ecc71',
+      fontFamily: themeManager.font, fontSize: '24px', fontStyle: 'bold', color: '#2ecc71',
     }).setOrigin(0.5);
     this.add.text(W / 2, H / 2 - 162, 'Escolha uma melhoria (1/2/3)', {
-      fontFamily: FONT, fontSize: '14px', color: '#9fb3c8',
+      fontFamily: themeManager.font, fontSize: '14px', color: '#9fb3c8',
     }).setOrigin(0.5);
 
     // ---------- Sorteia as opções disponíveis ----------
@@ -55,7 +55,7 @@ export default class UpgradeScene extends Phaser.Scene {
         width: 380, height: 56, fontSize: 18, color: 0x2ecc71,
       });
       this.add.text(W / 2, y + 40, upg.desc, {
-        fontFamily: FONT, fontSize: '13px', color: '#9fb3c8',
+        fontFamily: themeManager.font, fontSize: '13px', color: '#9fb3c8',
       }).setOrigin(0.5);
 
       // Listeners desta cena: removidos no shutdown (sem duplicação)

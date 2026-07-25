@@ -74,8 +74,7 @@ export const GAME_CONFIG = {
   fuel: {
     drainMin: 1.18,             // /s desacelerando (≈85 s)
     drainMax: 2.5,              // /s acelerando (≈40 s)
-    capsuleValue: 30,           // recuperação por cápsula (~1/3 do tanque)
-    firstCapsuleMaxDist: 4500,  // 1ª cápsula garantida antes de ~40% do tanque
+    firstCapsuleMaxDist: 4500,  // 1º depósito garantido antes de ~40% do tanque
     capsuleMaxSpacing: 7000,    // espaçamento máximo entre cápsulas (px)
     lowFuelWarnAt: 25,          // alerta amarelo/vermelho na HUD
   },
@@ -84,6 +83,13 @@ export const GAME_CONFIG = {
   score: {
     survivalPerSec: 5,
     sectorBonus: 1000,
+  },
+
+  // Objetivo de missão do setor. Cumprir agora RECOMPENSA de fato
+  // (antes o objetivo era só um texto na HUD, sem efeito no jogo).
+  missions: {
+    rewardScore: 750,
+    rewardHealFraction: 0.15,   // fração da vida máxima reparada
   },
 
   // Combo — abates em sequência dentro da janela multiplicam os pontos
@@ -115,7 +121,6 @@ export const GAME_CONFIG = {
   // ESCOLTAS (100–66%) → ENXAME DE MÍSSEIS (66–33%) → NÚCLEO EXPOSTO (33–0%).
   boss: {
     everyNSectors: 3,
-    name: 'TITAN DREADNOUGHT',
     hp: 900,
     score: 5000,
     contactDamage: 40,
@@ -144,6 +149,39 @@ export const GAME_CONFIG = {
     fanShotCount: 5,
     fanSpreadRad: 0.85,
     fanCooldownMs: 2400,
+
+    // Variantes por encontro (cicla). Cada uma muda nome, cor do
+    // casco e o perfil de ataque, então o 2º chefe não é o 1º com
+    // mais vida. Os multiplicadores incidem sobre os valores acima.
+    variants: [
+      {
+        name: 'TITAN DREADNOUGHT',
+        tint: 0xffffff,
+        hpMult: 1,
+        fireRateMult: 1,
+        fanShotBonus: 0,
+        missileSalvoBonus: 0,
+        driftMult: 1,
+      },
+      {
+        name: 'HYDRA BATTERY',
+        tint: 0xa8d8b0,            // casco esverdeado
+        hpMult: 1.15,
+        fireRateMult: 0.78,        // torres bem mais rápidas
+        fanShotBonus: 2,           // leque mais largo
+        missileSalvoBonus: 0,
+        driftMult: 1.5,            // se move mais, difícil de fixar
+      },
+      {
+        name: 'LEVIATHAN CARRIER',
+        tint: 0xd0b0e8,            // casco arroxeado
+        hpMult: 1.35,
+        fireRateMult: 1.1,         // torres mais lentas…
+        fanShotBonus: 1,
+        missileSalvoBonus: 3,      // …mas salvas de mísseis enormes
+        driftMult: 0.7,
+      },
+    ],
   },
 
   // Inimigos do MVP — vida, velocidade, dano, padrões e drops configuráveis
@@ -229,6 +267,7 @@ export const GAME_CONFIG = {
     contactDamage: 100,         // colidir com a ponte é fatal
     firstSectorDist: 15000,     // 1ª ponte ~60–90 s de voo
     sectorDistGrowth: 1.15,     // setores seguintes ficam mais longos
+    escapeRetryDist: 6000,      // fugir pela brecha: nova ponte em ~30 s
   },
 
   // Geração do rio
@@ -244,17 +283,14 @@ export const GAME_CONFIG = {
     rockHp: 30,                 // rochas podem ser destruídas a tiro
     rockScore: 25,
     decorationChance: 0.8,
-    graceDist: 4000,            // ~20 s de canal largo e calmo
+    graceDist: 4000,            // ~20 s de canal largo e calmo no início
+    sectorGraceDist: 1800,      // trecho calmo ao entrar em cada novo setor
   },
 
-  // Power-ups do MVP
+  // Power-ups
   powerUps: {
     bobPixels: 6,
     magnetRadius: 70,           // atração suave ao passar perto
-    types: {
-      FUEL: { weight: 3 },      // mais comum — combustível é vital
-      DOUBLE_SHOT: { weight: 2 },
-    },
   },
 
   // Efeitos visuais (limites de partículas)
@@ -295,18 +331,33 @@ export const GAME_CONFIG = {
   },
   defaultDifficulty: 'PILOTO',
 
-  // Rampa de dificuldade dentro da partida (DifficultyManager)
+  // Rampa de dificuldade dentro da partida (DifficultyManager).
+  //
+  // Princípio: a dificuldade sobe por PRESSÃO (mais inimigos, mais
+  // rápidos, formações maiores), não por vida inflada. Por isso a
+  // vida tem teto — sem ele, no setor 20 um barquinho levava 7 tiros
+  // e o jogo virava uma esponja em vez de um desafio.
   difficultyRamp: {
     baseSpawnIntervalMs: 2400,
-    minSpawnIntervalMs: 900,
+    minSpawnIntervalMs: 750,
     spawnIntervalPerSector: 0.85,  // multiplicador por setor concluído
     speedPerSector: 1.08,          // velocidade inimiga por setor
-    maxSpeedMult: 1.6,
+    maxSpeedMult: 1.7,
+    hpPerSector: 0.12,             // +12% de vida por setor…
+    maxHpMult: 2.2,                // …com teto de 2,2× (≈ setor 11)
+    // Formações: a partir de certo setor, cada onda pode trazer um
+    // inimigo extra — é aqui que a pressão continua subindo depois
+    // que velocidade e cadência batem no teto.
+    extraSpawnFromSector: 6,
+    extraSpawnChancePerSector: 0.06,
+    maxExtraSpawnChance: 0.55,
     heliAfterMs: 30000,            // helicópteros entram após 30 s
     turretAfterSector: 1,          // torres entram a partir do setor 2
     missileAfterSector: 1,         // lançadores de míssil a partir do setor 2
     warshipAfterSector: 1,         // navio blindado a partir do setor 2
-    warshipChance: 0.12,           // chance por onda (no máximo 1 ativo)
+    warshipChance: 0.12,           // chance base por onda (no máximo 1 ativo)
+    warshipChancePerSector: 0.015, // fica um pouco mais comum com o tempo
+    maxWarshipChance: 0.28,
   },
 
   // Tutorial da primeira partida
@@ -330,9 +381,12 @@ export const GAME_CONFIG = {
 };
 
 // ============================================================
-// Biomas — arquitetura pronta para os 6 cenários.
-// No MVP apenas `forest` é usado; os demais já declaram cores
-// para implementação futura sem quebrar o LevelGenerator.
+// Biomas — os 6 cenários da campanha. Cada setor usa o próximo
+// bioma de BIOME_ORDER (ciclando), então a paleta e as
+// decorações de margem mudam a cada ponte derrubada.
+//
+// `decorations` são chaves de textura geradas pela TextureFactory
+// nos DOIS estilos visuais (ver src/systems/textures/).
 // ============================================================
 export const BIOMES = {
   forest: {
@@ -344,40 +398,47 @@ export const BIOMES = {
     bank: 0x1e5c31,
     bankDark: 0x14401f,
     bankEdge: 0x2e7d46,
-    rock: 0x6b7c85,
-    decorations: ['tree', 'bush'],
+    rockTint: 0xffffff,
+    decorations: ['deco-tree', 'deco-bush'],
   },
-  // --- Preparados para a fase 2 (cores previstas) ---
   desert: {
-    id: 'desert', label: 'Deserto', implemented: false,
+    id: 'desert', label: 'Deserto',
     water: 0x1a6a8a, waterDark: 0x0f4a66, waterFoam: 0x63b7d4,
-    bank: 0xc2a05a, bankDark: 0x9a7a3e, bankEdge: 0xd9bc7a, rock: 0x8a6a4a,
-    decorations: [],
+    bank: 0xc2a05a, bankDark: 0x9a7a3e, bankEdge: 0xd9bc7a, rockTint: 0xd0b088,
+    decorations: ['deco-cactus', 'deco-dune'],
   },
   arctic: {
-    id: 'arctic', label: 'Região Ártica', implemented: false,
+    id: 'arctic', label: 'Região Ártica',
     water: 0x2a6a9e, waterDark: 0x1a4a76, waterFoam: 0x8fcbe8,
-    bank: 0xdfe9f0, bankDark: 0xb5c6d4, bankEdge: 0xffffff, rock: 0x9fb0bc,
-    decorations: [],
+    bank: 0xdfe9f0, bankDark: 0xb5c6d4, bankEdge: 0xffffff, rockTint: 0xd8e8f4,
+    decorations: ['deco-pine', 'deco-ice'],
   },
   industrial: {
-    id: 'industrial', label: 'Zona Industrial', implemented: false,
+    id: 'industrial', label: 'Zona Industrial',
     water: 0x2a4a4a, waterDark: 0x1a3333, waterFoam: 0x4d8080,
-    bank: 0x4a4a52, bankDark: 0x34343c, bankEdge: 0x6a6a75, rock: 0x5a5a63,
-    decorations: [],
+    bank: 0x4a4a52, bankDark: 0x34343c, bankEdge: 0x6a6a75, rockTint: 0xa8a8b0,
+    decorations: ['deco-silo', 'deco-pipe'],
   },
   volcanic: {
-    id: 'volcanic', label: 'Região Vulcânica', implemented: false,
+    id: 'volcanic', label: 'Região Vulcânica',
     water: 0x8a2a1a, waterDark: 0x661d10, waterFoam: 0xe86a3a,
-    bank: 0x2a2024, bankDark: 0x1a1418, bankEdge: 0x4a3038, rock: 0x3a2a30,
-    decorations: [],
+    bank: 0x2a2024, bankDark: 0x1a1418, bankEdge: 0x4a3038, rockTint: 0x8a6058,
+    decorations: ['deco-lavarock', 'deco-vent'],
   },
   city: {
-    id: 'city', label: 'Megacidade', implemented: false,
+    id: 'city', label: 'Megacidade',
     water: 0x1a3a5e, waterDark: 0x10264a, waterFoam: 0x3a6a9e,
-    bank: 0x2a3040, bankDark: 0x1c2230, bankEdge: 0x3e4a66, rock: 0x4a5468,
-    decorations: [],
+    bank: 0x2a3040, bankDark: 0x1c2230, bankEdge: 0x3e4a66, rockTint: 0x9098b0,
+    decorations: ['deco-building', 'deco-antenna'],
   },
 };
 
+/** Ordem de visita dos biomas por setor (cicla ao chegar no fim). */
+export const BIOME_ORDER = ['forest', 'desert', 'arctic', 'industrial', 'volcanic', 'city'];
+
 export const DEFAULT_BIOME = 'forest';
+
+/** Bioma do setor informado (setor 1 = primeiro da ordem). */
+export function biomeForSector(sector) {
+  return BIOME_ORDER[(Math.max(1, sector) - 1) % BIOME_ORDER.length];
+}

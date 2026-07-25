@@ -9,9 +9,10 @@
 // inimigos duplicados).
 // ============================================================
 
-import { GAME_CONFIG } from '../config.js';
+import { GAME_CONFIG, BIOMES, biomeForSector } from '../config.js';
 import saveManager from '../systems/SaveManager.js';
 import audioManager from '../systems/AudioManager.js';
+import themeManager from '../systems/ThemeManager.js';
 import LevelGenerator from '../systems/LevelGenerator.js';
 import DifficultyManager from '../systems/DifficultyManager.js';
 import EnemySpawner from '../systems/EnemySpawner.js';
@@ -44,6 +45,7 @@ export default class GameScene extends Phaser.Scene {
   create() {
     this.audio = audioManager;
     audioManager.init(this);
+    themeManager.applyToCamera(this.cameras.main);
 
     // ---------- Estado da partida ----------
     this.state = 'playing'; // 'playing' | 'dying'
@@ -84,7 +86,8 @@ export default class GameScene extends Phaser.Scene {
     this.mission = this.buildMission(this.sector);
 
     // ---------- Mundo e dificuldade ----------
-    this.level = new LevelGenerator(this, 'forest');
+    // O bioma acompanha o setor (ver biomeForSector em config.js)
+    this.level = new LevelGenerator(this, biomeForSector(this.sector));
     this.difficulty = new DifficultyManager(this.difficultyKey);
 
     // ---------- Ponte ----------
@@ -159,6 +162,7 @@ export default class GameScene extends Phaser.Scene {
     });
 
     this.hud.announce('SETOR 1', '#00e5ff', 1200);
+    this.hud.announce(this.level.biome.label.toUpperCase(), '#9fb3c8', 1400);
     this.hud.announce(this.mission.text, '#9fb3c8', 1600);
 
     // ---------- Zumbido do motor (estilo Atari: drone de baixa frequência procedural) ----------
@@ -235,10 +239,7 @@ export default class GameScene extends Phaser.Scene {
 
     // ---------- Jogador ----------
     this.player.update(dt, this.inputState);
-    // Recuo visual da arma volta ao normal sozinho
-    if (this.player.sprite.scaleY < 1) {
-      this.player.sprite.scaleY = Math.min(1, this.player.sprite.scaleY + dt * 3);
-    }
+    this.player.recoverRecoil(dt); // recuo visual da arma volta ao normal sozinho
 
     if (this.state === 'playing') {
       this.updateFuel(dt, time);
@@ -284,6 +285,7 @@ export default class GameScene extends Phaser.Scene {
         : 0,
       lowFuel: this.player.alive && this.player.fuel <= CFG.fuel.lowFuelWarnAt,
       mission: this.missionDisplay(),
+      biome: this.level.biome.label,
       time,
     });
   }
@@ -327,11 +329,13 @@ export default class GameScene extends Phaser.Scene {
       const speedFrac = Phaser.Math.Clamp((this.scrollSpeed - CFG.scroll.minSpeed) / (CFG.scroll.maxSpeed - CFG.scroll.minSpeed), 0, 1);
       const refuelRate = Phaser.Math.Linear(55, 20, speedFrac);
 
-      const wasFull = this.player.fuel >= GAME_CONFIG.player.maxFuel * 0.95;
+      // O limiar acompanha o tanque atual (a melhoria TANQUE +15% aumenta maxFuel)
+      const fullAt = this.player.maxFuel * 0.95;
+      const wasFull = this.player.fuel >= fullAt;
       const gained = this.player.addFuel(refuelRate * dt);
       this.fuelCollected += gained;
 
-      const isNowFull = this.player.fuel >= GAME_CONFIG.player.maxFuel * 0.95;
+      const isNowFull = this.player.fuel >= fullAt;
       if (isNowFull) {
         if (!wasFull) this.audio.playTankFilledSound();
       } else {
@@ -424,7 +428,7 @@ export default class GameScene extends Phaser.Scene {
       this.shotsFired += 1;
     }
 
-    this.player.sprite.scaleY = 0.9; // recuo visual (recupera no update)
+    this.player.applyRecoil(); // recuo visual (recupera no update)
     this.audio.playSfx('sfx-shot');
   }
 
@@ -497,10 +501,11 @@ export default class GameScene extends Phaser.Scene {
     const mult = Math.min(1 + this.combo.chain, GAME_CONFIG.combo.maxMult);
     if (mult > this.combo.max) this.combo.max = mult;
     this.hud.setCombo(mult);
+    this.onComboReached(mult);
 
     const points = enemy.cfg.score * mult;
     this.explode(x, y, enemy.type === 'WARSHIP' ? 1.6 : 1);
-    this.score += points;
+    this.addScore(points);
     this.kills += 1;
     this.hud.popup(x, y, `+${points}${mult > 1 ? ` ×${mult}` : ''}`, '#ffd54f');
     this.audio.playSfx('sfx-explosion');
@@ -533,7 +538,9 @@ export default class GameScene extends Phaser.Scene {
     this.shotsHit += 1;
     rock.hp -= proj.damage;
     rock.setTintFill(0xffffff);
-    this.time.delayedCall(50, () => { if (rock.active) rock.clearTint(); });
+    // Restaura a cor do bioma: clearTint() sozinho apagaria o rockTint
+    const rockTint = this.level.biome.rockTint;
+    this.time.delayedCall(50, () => { if (rock.active) rock.setTint(rockTint); });
 
     if (rock.hp <= 0) {
       const x = rock.x;
@@ -541,7 +548,7 @@ export default class GameScene extends Phaser.Scene {
       this.level.rocks.killAndHide(rock);
       rock.body.enable = false;
       this.explode(x, y, 0.7);
-      this.score += GAME_CONFIG.river.rockScore;
+      this.addScore(GAME_CONFIG.river.rockScore);
       this.hud.popup(x, y, `+${GAME_CONFIG.river.rockScore}`, '#9fb3c8');
       this.audio.playSfx('sfx-explosion');
     }
@@ -624,7 +631,8 @@ export default class GameScene extends Phaser.Scene {
     if (!this.player.alive || this.player.isInvulnerable(this.time.now)) return;
     const died = this.player.takeDamage(amount);
 
-    this.resetCombo(); // receber dano quebra a cadeia de combo
+    this.resetCombo();              // receber dano quebra a cadeia de combo
+    this.onMissionRelevantDamage(); // e derruba o objetivo de "sem dano"
     this.audio.playSfx('sfx-player-hit');
     this.cameras.main.flash(120, 255, 60, 60);
     if (!saveManager.data.settings.reduceShake) {
@@ -697,8 +705,13 @@ export default class GameScene extends Phaser.Scene {
       const escaped = !this.bridgeCompleted;
       this.bridge = null;
       if (escaped) {
-        // Passou pela brecha: setor não concluído, próxima ponte mais cedo
-        this.bridgeDistance = this.level.distance + GAME_CONFIG.bridge.firstSectorDist * 0.7;
+        // Passou pela brecha em vez de derrubar a ponte: o setor não
+        // fecha, então nada de bônus nem de melhoria. A próxima ponte
+        // vem logo — e o objetivo do setor é considerado perdido, para
+        // que fugir não seja mais vantajoso que lutar.
+        this.bridgeDistance = this.level.distance + GAME_CONFIG.bridge.escapeRetryDist;
+        this.mission.failed = true;
+        this.hud.announce('PONTE INTACTA — SETOR NÃO CONCLUÍDO', '#ff5252', 1600);
       }
     }
   }
@@ -714,7 +727,9 @@ export default class GameScene extends Phaser.Scene {
   spawnBoss() {
     if (!this._bossInstance) this._bossInstance = new Boss(this);
     const x = this.level.randomXInRiver(80, 70);
-    this.boss = this._bossInstance.activate(x, -120);
+    // Nº do encontro (1º, 2º, 3º…) — escolhe a variante do chefe
+    const encounter = this.bossesDefeated + 1;
+    this.boss = this._bossInstance.activate(x, -120, encounter);
   }
 
   onBossDefeated(x, y) {
@@ -726,7 +741,7 @@ export default class GameScene extends Phaser.Scene {
 
   onBridgeModuleDown(x, y) {
     this.explode(x, y, 1.2);
-    this.score += GAME_CONFIG.bridge.moduleScore;
+    this.addScore(GAME_CONFIG.bridge.moduleScore);
     this.hud.popup(x, y, `+${GAME_CONFIG.bridge.moduleScore}`, '#ffd54f');
     this.audio.playSfx('sfx-explosion-big');
     if (!saveManager.data.settings.reduceShake) this.cameras.main.shake(140, 0.006);
@@ -740,17 +755,31 @@ export default class GameScene extends Phaser.Scene {
 
   /** Fluxo comum de fim de setor (ponte destruída ou chefe derrotado). */
   completeSector(bonus, label = 'SETOR CONCLUÍDO') {
-    this.score += bonus;
+    this.addScore(bonus);
 
-    // Objetivo de sobrevivência: concluir o setor vivo completa a missão
-    if (this.mission.type === 'survive' && !this.mission.done) this.completeMission();
+    // Objetivos que só se resolvem ao fechar o setor (sobreviver / sem dano)
+    this.resolveEndOfSectorMission();
 
     this.sector += 1;
     this.difficulty.setSector(this.sector);
     this.mission = this.buildMission(this.sector);
 
+    // Novo setor = novo bioma. Os segmentos já desenhados mantêm a
+    // paleta antiga, então a paisagem se transforma conforme o rio
+    // rola, sem corte seco.
+    const nextBiome = biomeForSector(this.sector);
+    const biomeChanged = nextBiome !== this.level.biomeId;
+    if (biomeChanged) this.level.setBiome(nextBiome);
+
+    // Cada setor recomeça com um trecho calmo, para a virada de
+    // bioma não cair direto no meio de uma onda.
+    this.level.startGracePeriod();
+
     this.hud.announce(label, '#2ecc71', 1600);
     this.hud.announce(`SETOR ${this.sector}`, '#00e5ff', 1200);
+    if (biomeChanged) {
+      this.hud.announce(BIOMES[nextBiome].label.toUpperCase(), '#ffd54f', 1400);
+    }
     this.hud.announce(this.mission.text, '#9fb3c8', 1600);
     this.audio.playSfx('sfx-sector');
 
@@ -768,35 +797,85 @@ export default class GameScene extends Phaser.Scene {
   }
 
   // ==========================================================
-  // Objetivo de missão (um por setor, em ciclo simples)
+  // Objetivo de missão — um por setor, alternando entre 4 tipos:
+  //   kills    — destruir N inimigos
+  //   combo    — alcançar um multiplicador de combo
+  //   noDamage — concluir o setor sem levar dano (o mais difícil)
+  //   survive  — concluir o setor vivo
+  // Cumprir dá pontos e reparo (ver GAME_CONFIG.missions).
   // ==========================================================
   buildMission(sector) {
-    // Setor 1 fixo; depois alterna: setores pares = abates, ímpares = sobreviver
-    if (sector === 1 || sector % 2 === 0) {
-      const target = sector === 1 ? 10 : 12 + 4 * sector;
-      return {
-        type: 'kills', target, progress: 0, done: false,
-        text: `Destrua ${target} inimigos`,
-      };
+    // Setor 1 é sempre de abates: é o objetivo mais didático
+    const types = ['kills', 'combo', 'noDamage', 'survive'];
+    const type = sector === 1 ? 'kills' : types[(sector - 1) % types.length];
+
+    const base = { type, progress: 0, done: false, failed: false };
+
+    if (type === 'kills') {
+      const target = sector === 1 ? 10 : 10 + 3 * sector;
+      return { ...base, target, text: `Destrua ${target} inimigos` };
     }
-    return {
-      type: 'survive', target: 1, progress: 0, done: false,
-      text: 'Sobreviva e conclua o setor sem morrer',
-    };
+    if (type === 'combo') {
+      const target = Math.min(3 + Math.floor(sector / 2), GAME_CONFIG.combo.maxMult);
+      return { ...base, target, text: `Alcance combo x${target}` };
+    }
+    if (type === 'noDamage') {
+      return { ...base, target: 1, text: 'Conclua o setor sem levar dano' };
+    }
+    return { ...base, target: 1, text: 'Sobreviva e conclua o setor' };
   }
 
+  /** Marca o objetivo como cumprido e entrega a recompensa. */
   completeMission() {
+    if (this.mission.done || this.mission.failed) return;
+    const cfg = GAME_CONFIG.missions;
+
     this.mission.done = true;
     this.objectivesCompleted += 1;
+
+    const healed = this.player.heal(Math.round(this.player.maxHp * cfg.rewardHealFraction));
+    this.addScore(cfg.rewardScore);
+
     this.hud.announce('OBJETIVO CUMPRIDO', '#2ecc71', 1300);
+    const reward = healed > 0
+      ? `+${cfg.rewardScore} PTS  +${healed} VIDA`
+      : `+${cfg.rewardScore} PTS`;
+    this.hud.popup(this.player.x, this.player.y - 40, reward, '#2ecc71');
+    this.audio.playSfx('sfx-powerup');
+  }
+
+  /** Objetivos que exigem chegar ao fim do setor são resolvidos aqui. */
+  resolveEndOfSectorMission() {
+    const m = this.mission;
+    if (m.done || m.failed) return;
+    if (m.type === 'survive' || m.type === 'noDamage') this.completeMission();
+  }
+
+  /** Um objetivo de "sem dano" é perdido no primeiro dano recebido. */
+  onMissionRelevantDamage() {
+    const m = this.mission;
+    if (m.type !== 'noDamage' || m.done || m.failed) return;
+    m.failed = true;
+    this.hud.announce('OBJETIVO PERDIDO', '#ff5252', 1100);
+  }
+
+  /** Progresso de combo (chamado quando o multiplicador sobe). */
+  onComboReached(mult) {
+    const m = this.mission;
+    if (m.type !== 'combo' || m.done || m.failed) return;
+    m.progress = Math.max(m.progress, mult);
+    if (m.progress >= m.target) this.completeMission();
   }
 
   /** Linha curta do objetivo exibida no topo da HUD. */
   missionDisplay() {
     const m = this.mission;
     if (m.done) return '✓ OBJETIVO CUMPRIDO';
-    if (m.type === 'kills') return `OBJETIVO: ${m.text} (${m.progress}/${m.target})`;
-    return 'OBJETIVO: Sobreviva ao setor';
+    if (m.failed) return '✗ OBJETIVO PERDIDO';
+    if (m.type === 'kills' || m.type === 'combo') {
+      return `OBJETIVO: ${m.text} (${m.progress}/${m.target})`;
+    }
+    return `OBJETIVO: ${m.text}`;
   }
 
   // ==========================================================

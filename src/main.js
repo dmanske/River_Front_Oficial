@@ -23,9 +23,12 @@ const phaserConfig = {
     mode: Phaser.Scale.FIT,
     autoCenter: Phaser.Scale.CENTER_BOTH,
   },
+  // O filtro de textura é definido por TEMA, não aqui: ver
+  // TextureFactory.applyFilter() e ThemeManager.applyToCamera().
+  // Fixar `pixelArt: true` global serrilhava também a arte vetorial
+  // do tema neon e impedia trocar de estilo sem recarregar a página.
   render: {
-    pixelArt: true,
-    antialias: false,
+    antialias: true,
   },
   physics: {
     default: 'arcade',

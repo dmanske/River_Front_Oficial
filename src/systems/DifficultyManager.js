@@ -50,9 +50,35 @@ export default class DifficultyManager {
     return this.preset.fuelDrainMult;
   }
 
-  /** Vida dos inimigos cresce devagar (12% por setor). */
+  /**
+   * Vida dos inimigos: +12% por setor, mas com TETO.
+   * Sem o teto, setores altos transformavam inimigos comuns em
+   * esponjas de bala (o dano máximo do jogador é +50%), o que deixa
+   * o jogo lento em vez de difícil.
+   */
   getHpMult() {
-    return 1 + 0.12 * (this.sector - 1);
+    return Math.min(
+      RAMP.maxHpMult,
+      1 + RAMP.hpPerSector * (this.sector - 1),
+    );
+  }
+
+  /**
+   * Chance de a onda trazer um inimigo extra. É o que mantém a
+   * pressão subindo depois que velocidade e cadência batem no teto.
+   */
+  getExtraSpawnChance() {
+    if (this.sector < RAMP.extraSpawnFromSector) return 0;
+    const steps = this.sector - RAMP.extraSpawnFromSector + 1;
+    return Math.min(RAMP.maxExtraSpawnChance, steps * RAMP.extraSpawnChancePerSector);
+  }
+
+  /** Chance do navio blindado, crescendo devagar com os setores. */
+  getWarshipChance() {
+    return Math.min(
+      RAMP.maxWarshipChance,
+      RAMP.warshipChance + RAMP.warshipChancePerSector * (this.sector - 1),
+    );
   }
 
   /** Helicópteros só entram depois dos primeiros segundos. */

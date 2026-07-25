@@ -14,9 +14,12 @@ export default class LevelGenerator {
     this.scene = scene;
     this.setBiome(biomeId);
     this.segments = [];
-    this.distance = 0;         // px percorridos (controla o período de graça)
+    this.distance = 0;         // px percorridos
     this.spawnAcc = 0;         // acumulador para spawn de rochas/espuma
     this.foamPool = [];
+    // Fim do trecho calmo atual: canal largo e sem rochas. Vale no
+    // início da partida e no início de cada setor (startGracePeriod).
+    this.graceUntil = CFG.graceDist;
 
     // Pool de rochas (obstáculos físicos dentro do rio)
     this.rocks = scene.physics.add.group({ maxSize: 12 });
@@ -29,9 +32,14 @@ export default class LevelGenerator {
     this.biome = BIOMES[biomeId] || BIOMES[DEFAULT_BIOME];
   }
 
-  /** Período de graça inicial: canal largo, sem rochas. */
+  /** Trecho calmo: canal largo, sem rochas. */
   get inGrace() {
-    return this.distance < CFG.graceDist;
+    return this.distance < this.graceUntil;
+  }
+
+  /** Abre um novo trecho calmo a partir daqui (usado ao virar o setor). */
+  startGracePeriod(distance = CFG.sectorGraceDist) {
+    this.graceUntil = this.distance + distance;
   }
 
   // ----------------------------------------------------------
@@ -72,19 +80,27 @@ export default class LevelGenerator {
   }
 
   createSegment(y, centerTop, widthTop, centerBottom, widthBottom) {
+    // Duas camadas: `graphics` é estática (água + margens, redesenhada
+    // só na reciclagem) e `waterFx` é redesenhada por frame com uma
+    // fase deslizante, o que faz a correnteza parecer fluir.
     const graphics = this.scene.add.graphics().setDepth(0);
     graphics.y = y;
+    const waterFx = this.scene.add.graphics().setDepth(1);
+    waterFx.y = y;
 
     // Pool fixo de decorações por segmento (reutilizadas a cada reciclagem)
     const decorations = [];
     for (let i = 0; i < 3; i++) {
-      const img = this.scene.add.image(-100, -100, 'tree').setDepth(1).setVisible(false);
+      const img = this.scene.add.image(-100, -100, this.biome.decorations[0])
+        .setDepth(2).setVisible(false);
       decorations.push(img);
     }
 
     const seg = {
-      y, graphics, decorations,
+      y, graphics, waterFx, decorations,
       centerTop, widthTop, centerBottom, widthBottom,
+      streakSeeds: [Math.random(), Math.random(), Math.random()],
+      biome: this.biome,
     };
     this.drawSegment(seg);
     this.placeDecorations(seg);
@@ -97,7 +113,11 @@ export default class LevelGenerator {
   drawSegment(seg) {
     const g = seg.graphics;
     const H = CFG.segmentHeight;
-    const b = this.biome;
+    // O bioma é gravado no segmento: ao trocar de setor, os segmentos
+    // antigos continuam com a paleta antiga e a transição acontece
+    // naturalmente conforme eles são recicladas no topo.
+    seg.biome = this.biome;
+    const b = seg.biome;
     g.clear();
 
     const lt = seg.centerTop - seg.widthTop / 2;
@@ -116,19 +136,6 @@ export default class LevelGenerator {
       { x: rb - insetB, y: H + 1 }, { x: lb + insetB, y: H + 1 },
     ], true);
 
-    // Faixas de correnteza
-    g.lineStyle(2, b.waterFoam, 0.16);
-    for (let i = 0; i < 3; i++) {
-      const yy = 10 + i * 40 + Math.random() * 20;
-      const t = yy / H;
-      const xl = Phaser.Math.Linear(lt, lb, t) + 16;
-      const xr = Phaser.Math.Linear(rt, rb, t) - 16;
-      if (xr - xl > 40) {
-        const x1 = xl + Math.random() * (xr - xl) * 0.5;
-        g.lineBetween(x1, yy, x1 + 24 + Math.random() * 30, yy + 3);
-      }
-    }
-
     // Margens (terra)
     g.fillStyle(b.bank, 1);
     g.fillPoints([{ x: 0, y: 0 }, { x: lt, y: 0 }, { x: lb, y: H + 1 }, { x: 0, y: H + 1 }], true);
@@ -142,10 +149,51 @@ export default class LevelGenerator {
     g.fillPoints([{ x: lt - 14, y: 0 }, { x: lt, y: 0 }, { x: lb, y: H + 1 }, { x: lb - 14, y: H + 1 }], true);
     g.fillPoints([{ x: rt, y: 0 }, { x: rt + 14, y: 0 }, { x: rb + 14, y: H + 1 }, { x: rb, y: H + 1 }], true);
 
+    // Manchas de terreno: quebram a cor chapada da margem e dão
+    // textura ao bioma. Os seeds são sorteados a cada reciclagem.
+    seg.bankSeeds = seg.bankSeeds || [];
+    for (let i = 0; i < 4; i++) {
+      seg.bankSeeds[i] = { t: Math.random(), s: Math.random(), left: Math.random() < 0.5 };
+    }
+    seg.bankSeeds.forEach((patch, i) => {
+      const t = patch.t;
+      const edge = patch.left
+        ? Phaser.Math.Linear(lt, lb, t)
+        : Phaser.Math.Linear(rt, rb, t);
+      const room = patch.left ? edge - 6 : GAME_CONFIG.width - edge - 6;
+      if (room < 26) return;
+      const w = 14 + patch.s * Math.min(40, room - 12);
+      const x = patch.left ? edge - 6 - w : edge + 6;
+      g.fillStyle(i % 2 === 0 ? b.bankDark : b.bankEdge, 0.22);
+      g.fillRect(x, t * H, w, 10 + patch.s * 16);
+    });
+
     // Borda viva (linha de contato água/terra)
     g.lineStyle(3, b.bankEdge, 0.85);
     g.lineBetween(lt, 0, lb, H + 1);
     g.lineBetween(rt, 0, rb, H + 1);
+  }
+
+  /**
+   * Faixas de correnteza que escorrem dentro do segmento.
+   * `phase` avança mais devagar que o mundo, então a água parece
+   * ter fluxo próprio em vez de ser uma textura estática rolando.
+   */
+  drawWaterFx(seg, phase) {
+    const g = seg.waterFx;
+    const H = CFG.segmentHeight;
+    g.clear();
+    g.lineStyle(2, seg.biome.waterFoam, 0.2);
+
+    for (let i = 0; i < 3; i++) {
+      const yy = (((i / 3) * H) + phase) % H;
+      const t = yy / H;
+      const xl = Phaser.Math.Linear(seg.centerTop - seg.widthTop / 2, seg.centerBottom - seg.widthBottom / 2, t) + 16;
+      const xr = Phaser.Math.Linear(seg.centerTop + seg.widthTop / 2, seg.centerBottom + seg.widthBottom / 2, t) - 16;
+      if (xr - xl <= 40) continue;
+      const x1 = xl + seg.streakSeeds[i] * (xr - xl) * 0.6;
+      g.lineBetween(x1, yy, x1 + 26 + seg.streakSeeds[i] * 28, yy + 3);
+    }
   }
 
   /** Árvores/arbustos nas margens (nunca dentro do rio). */
@@ -189,18 +237,24 @@ export default class LevelGenerator {
 
     const segH = CFG.segmentHeight;
 
-    // Move segmentos e decorações
+    // Move segmentos e decorações; a correnteza é redesenhada com fase
+    const phase = (this.distance * 0.45) % segH;
     for (const seg of this.segments) {
       seg.y += dy;
       seg.graphics.y = seg.y;
+      seg.waterFx.y = seg.y;
+      this.drawWaterFx(seg, phase);
       for (const img of seg.decorations) {
         if (img.visible) img.y += dy;
       }
     }
 
-    // Recicla o que saiu pela base: vira o novo topo
-    for (const seg of this.segments) {
-      if (seg.y >= GAME_CONFIG.height) {
+    // Recicla o que saiu pela base: vira o novo topo.
+    // Os candidatos são coletados ANTES de mexer na lista — reordenar
+    // this.segments no meio do próprio laço pulava segmentos.
+    const recyclable = this.segments.filter((seg) => seg.y >= GAME_CONFIG.height);
+    if (recyclable.length > 0) {
+      for (const seg of recyclable) {
         const top = this.topSegment();
         const drift = this.driftValues(top.centerTop, top.widthTop, this.inGrace);
         seg.centerBottom = top.centerTop;
@@ -211,9 +265,9 @@ export default class LevelGenerator {
         seg.graphics.y = seg.y;
         this.drawSegment(seg);
         this.placeDecorations(seg);
-        // Reordena para manter a lista crescente em y
-        this.segments.sort((a, b2) => a.y - b2.y);
       }
+      // Reordena uma única vez, mantendo a lista crescente em y
+      this.segments.sort((a, b2) => a.y - b2.y);
     }
 
     // Espuma e rochas descem com o mundo
@@ -261,7 +315,8 @@ export default class LevelGenerator {
       foam.setPosition(this.randomXInRiver(spawnY, 40), spawnY)
         .setActive(true).setVisible(true)
         .setAlpha(Phaser.Math.FloatBetween(0.3, 0.7))
-        .setScale(Phaser.Math.FloatBetween(0.6, 1.4));
+        .setScale(Phaser.Math.FloatBetween(0.6, 1.4))
+        .setTint(this.biome.waterFoam); // acompanha a água do bioma
     }
 
     // Rochas: nunca na zona de graça e nunca fechando o canal
@@ -275,7 +330,8 @@ export default class LevelGenerator {
           .setPosition(x, spawnY)
           .setActive(true)
           .setVisible(true)
-          .setScale(Phaser.Math.FloatBetween(0.7, 1.1));
+          .setScale(Phaser.Math.FloatBetween(0.7, 1.1))
+          .setTint(this.biome.rockTint); // pedra do bioma (areia, gelo, basalto…)
         rock.spin = Phaser.Math.FloatBetween(-0.4, 0.4);
         rock.hp = CFG.rockHp;   // vida para ser destruída por projéteis
         rock.body.enable = true; // rochas recicladas chegam com o corpo desligado
@@ -321,33 +377,4 @@ export default class LevelGenerator {
     return Math.min(GAME_CONFIG.width - 24, b.right + offset);
   }
 
-  /** Reinicia o rio (reencadeia os segmentos de baixo para cima). */
-  reset() {
-    this.distance = 0;
-    this.spawnAcc = 0;
-    this.rocks.clear(true, true);
-    this.foamPool.forEach((f) => f.setActive(false).setVisible(false));
-
-    const segH = CFG.segmentHeight;
-    const ordered = [...this.segments].sort((a, b2) => b2.y - a.y); // base → topo
-    let carryCenter = GAME_CONFIG.width / 2;
-    let carryWidth = CFG.startWidth;
-
-    ordered.forEach((seg, idx) => {
-      seg.centerBottom = carryCenter;
-      seg.widthBottom = carryWidth;
-      const drift = idx === 0
-        ? { center: carryCenter, width: carryWidth }
-        : this.driftValues(carryCenter, carryWidth, true); // reinício suave
-      seg.centerTop = drift.center;
-      seg.widthTop = drift.width;
-      seg.y = GAME_CONFIG.height - (idx + 1) * segH;
-      seg.graphics.y = seg.y;
-      carryCenter = drift.center;
-      carryWidth = drift.width;
-      this.drawSegment(seg);
-      this.placeDecorations(seg);
-    });
-    this.segments.sort((a, b2) => a.y - b2.y);
-  }
 }

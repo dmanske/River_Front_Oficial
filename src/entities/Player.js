@@ -29,10 +29,12 @@ export default class Player {
       .setAlpha(0.45)
       .setDepth(5);
 
-    // Sprite físico principal
-    this.sprite = scene.physics.add.image(x, y, 'player')
-      .setDisplaySize(48, 48)
-      .setDepth(10);
+    // Sprite físico principal.
+    // A escala base é guardada porque o recuo do tiro mexe em scaleY:
+    // sem esta referência o avião voltaria a 1 e ficaria achatado.
+    this.sprite = scene.physics.add.image(x, y, 'player').setDepth(10);
+    this.baseScale = 48 / this.sprite.width; // sprites de 32px ficam em 1.5
+    this.sprite.setScale(this.baseScale);
     this.sprite.body.setSize(this.cfg.bodySize.w, this.cfg.bodySize.h);
     this.sprite.setCollideWorldBounds(true);
 
@@ -58,6 +60,18 @@ export default class Player {
 
   isInvulnerable(time) {
     return time < this.invulnerableUntil;
+  }
+
+  /** Recuo visual do disparo: comprime o sprite a partir da escala base. */
+  applyRecoil() {
+    this.sprite.scaleY = this.baseScale * 0.9;
+  }
+
+  /** Volta suavemente à escala base após o recuo. */
+  recoverRecoil(dt) {
+    if (this.sprite.scaleY < this.baseScale) {
+      this.sprite.scaleY = Math.min(this.baseScale, this.sprite.scaleY + this.baseScale * dt * 3);
+    }
   }
 
   hasDoubleShot(time) {
@@ -179,23 +193,6 @@ export default class Player {
     if (this.bombs <= 0) return false;
     this.bombs -= 1;
     return true;
-  }
-
-  /** Restaura o estado inicial (nova partida sem recriar a cena). */
-  reset() {
-    this.hp = this.maxHp;
-    this.fuel = this.maxFuel;
-    this.bombs = this.cfg.startBombs;
-    this.vx = 0;
-    this.alive = true;
-    this.invulnerableUntil = 0;
-    this.doubleShotUntil = 0;
-    this.stopBlink();
-    this.sprite.setPosition(GAME_CONFIG.width / 2, this.cfg.y)
-      .setVisible(true).setAlpha(1).setAngle(0);
-    this.sprite.body.enable = true;
-    this.shadow.setVisible(true);
-    this.trail.start();
   }
 
   destroy() {

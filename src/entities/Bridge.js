@@ -17,8 +17,10 @@ export default class Bridge {
     this.allDown = false;
     this.group = scene.bridgeGroup;
 
-    // Cobre o rio com uma pequena sobra nas margens
-    const bounds = scene.level.getRiverBoundsAt(80);
+    // Cobre o rio com uma pequena sobra nas margens.
+    // A medição usa a MESMA altura do spawn: medir em outro y deixava a
+    // ponte torta em relação à água onde o canal está curvando.
+    const bounds = scene.level.getRiverBoundsAt(y);
     const span = bounds.width + 60;
     const n = Phaser.Math.Clamp(Math.round(span / MODULE_W), 3, 5);
     const startX = bounds.center - (n * MODULE_W) / 2 + MODULE_W / 2;
@@ -26,7 +28,9 @@ export default class Bridge {
     for (let i = 0; i < n; i++) {
       const m = this.group.create(startX + i * MODULE_W, y, 'bridge-module');
       m.setDepth(6);
-      m.setTint(i % 2 === 0 ? 0xffffff : 0xdfe6ee); // leve variação entre módulos
+      // Leve variação entre módulos; guardada para restaurar após o flash de dano
+      m.baseTint = i % 2 === 0 ? 0xffffff : 0xdfe6ee;
+      m.setTint(m.baseTint);
       m.hp = GAME_CONFIG.bridge.moduleHp;
       m.bridgeRef = this;
       m.body.setSize(MODULE_W - 8, 40);
@@ -60,7 +64,7 @@ export default class Bridge {
     module.hp -= amount;
     module.setTintFill(0xffffff);
     this.scene.time.delayedCall(60, () => {
-      if (module.active) module.clearTint();
+      if (module.active) module.setTint(module.baseTint);
     });
 
     if (module.hp <= 0) {

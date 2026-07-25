@@ -7,8 +7,7 @@ import { GAME_CONFIG } from '../config.js';
 import saveManager from '../systems/SaveManager.js';
 import audioManager from '../systems/AudioManager.js';
 import textButton from '../ui/textButton.js';
-
-const FONT = '"Segoe UI", Arial, sans-serif';
+import themeManager from '../systems/ThemeManager.js';
 
 export default class PauseScene extends Phaser.Scene {
   constructor() {
@@ -21,15 +20,16 @@ export default class PauseScene extends Phaser.Scene {
 
   create() {
     audioManager.init(this);
+    themeManager.applyToCamera(this.cameras.main);
     const W = GAME_CONFIG.width;
     const H = GAME_CONFIG.height;
 
     this.add.rectangle(W / 2, H / 2, W, H, 0x000000, 0.62);
     this.add.rectangle(W / 2, H / 2, 360, 430, 0x0a1628, 0.96)
-      .setStrokeStyle(2, GAME_CONFIG.colors.cyan, 0.7);
+      .setStrokeStyle(2, themeManager.ui.accent, 0.7);
 
     this.add.text(W / 2, H / 2 - 172, 'PAUSADO', {
-      fontFamily: FONT, fontSize: '32px', fontStyle: 'bold', color: '#00e5ff',
+      fontFamily: themeManager.font, fontSize: '32px', fontStyle: 'bold', color: themeManager.ui.accentText,
     }).setOrigin(0.5);
 
     textButton(this, W / 2, H / 2 - 92, 'CONTINUAR', () => this.resumeGame());
@@ -43,7 +43,7 @@ export default class PauseScene extends Phaser.Scene {
     });
 
     this.add.text(W / 2, H / 2 + 168, 'ESC ou P para continuar', {
-      fontFamily: FONT, fontSize: '13px', color: '#9fb3c8',
+      fontFamily: themeManager.font, fontSize: '13px', color: '#9fb3c8',
     }).setOrigin(0.5);
 
     // Listeners desta cena: removidos no shutdown (sem duplicação)

@@ -1,0 +1,21 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(file *.png)",
+      "Read(//Users/danielmanske/.cache/**)",
+      "Bash(npx --no-install playwright --version)",
+      "Bash(node -e ' *)",
+      "Bash(sed -i '' \"s/.setStrokeStyle\\(2, GAME_CONFIG.colors.cyan, 0.7\\);/.setStrokeStyle\\(2, themeManager.ui.accent, 0.7\\);/\" src/scenes/PauseScene.js)",
+      "Bash(sed -i '' \"s/fontStyle: 'bold', color: '#00e5ff',/fontStyle: 'bold', color: themeManager.ui.accentText,/\" src/scenes/PauseScene.js)",
+      "Bash(python3 -)",
+      "Bash(python3 -m http.server 8123)",
+      "Bash(curl -s -o /dev/null -w \"servidor: %{http_code}\\\\n\" http://localhost:8123/index.html)",
+      "Bash(ls /Applications/ | grep -i -E \"chrome|chromium|edge|brave\" ; ls \"/Applications/Google Chrome.app/Contents/MacOS/\" 2>/dev/null)",
+      "Read(//Applications/**)",
+      "Read(//Applications/Google Chrome.app/Contents/MacOS/**)",
+      "Bash(pkill -f \"Google Chrome --headless\")",
+      "Bash(node -e \"console.log\\('node', process.version, '| WebSocket global:', typeof WebSocket\\)\")",
+      "Bash(pkill -f \"http.server 8123\")"
+    ]
+  }
+}

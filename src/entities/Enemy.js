@@ -187,11 +187,11 @@ export default class Enemy {
     }
   }
 
-  /** Torre terrestre: gruda na margem e mantém o canhão no jogador. */
+  /** Torre terrestre: fincada no terreno, só o canhão acompanha o jogador.
+   *  O X é o do spawn — recalcular por frame fazia a torre "escorregar"
+   *  de lado conforme o rio serpenteia. */
   updateTurret() {
     const s = this.sprite;
-    s.x = this.scene.level.bankXAt(s.y, this.side, 30);
-
     const player = this.scene.player;
     if (player && this.barrel) {
       const ang = Math.atan2(player.y - s.y, player.x - s.x);
@@ -203,8 +203,6 @@ export default class Enemy {
    *  visual e então dispara um míssil teleguiado. */
   updateMissileLauncher(time) {
     const s = this.sprite;
-    s.x = this.scene.level.bankXAt(s.y, this.side, 30);
-
     const player = this.scene.player;
     if (!player || !player.alive) {
       this.state = 'idle';

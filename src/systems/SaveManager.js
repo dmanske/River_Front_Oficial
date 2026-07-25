@@ -20,6 +20,7 @@ function defaultData() {
       reduceShake: false,
       reduceParticles: false,
       autoFire: false,
+      visualTheme: 'retro', // ver src/systems/ThemeManager.js
     },
     stats: {
       gamesPlayed: 0,
@@ -33,11 +34,6 @@ function defaultData() {
       shotsFired: 0,
       shotsHit: 0,
       objectivesCompleted: 0,
-    },
-    // Reservado para a fase 2 (progressão entre missões)
-    progress: {
-      sector: 1,
-      upgrades: [],
     },
   };
 }
@@ -91,7 +87,6 @@ class SaveManager {
     const d = defaultData();
     const s = saved.settings || {};
     const st = saved.stats || {};
-    const p = saved.progress || {};
 
     return {
       version: d.version, // versão é sempre a do código (migrações futuras aqui)
@@ -108,6 +103,8 @@ class SaveManager {
         reduceShake: bool(s.reduceShake, d.settings.reduceShake),
         reduceParticles: bool(s.reduceParticles, d.settings.reduceParticles),
         autoFire: bool(s.autoFire, d.settings.autoFire),
+        // Aceita apenas ids conhecidos; a validação fina é do ThemeManager
+        visualTheme: typeof s.visualTheme === 'string' ? s.visualTheme : d.settings.visualTheme,
       },
       stats: {
         gamesPlayed: Math.floor(num(st.gamesPlayed, 0)),
@@ -121,10 +118,6 @@ class SaveManager {
         shotsFired: Math.floor(num(st.shotsFired, 0)),
         shotsHit: Math.floor(num(st.shotsHit, 0)),
         objectivesCompleted: Math.floor(num(st.objectivesCompleted, 0)),
-      },
-      progress: {
-        sector: Math.max(1, Math.floor(num(p.sector, 1, 1))),
-        upgrades: Array.isArray(p.upgrades) ? p.upgrades : [],
       },
     };
   }
