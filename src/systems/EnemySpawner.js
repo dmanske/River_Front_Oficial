@@ -54,6 +54,7 @@ export default class EnemySpawner {
     const types = ['BOAT', 'BOAT', 'BOAT'];
     if (scene.difficulty.heliUnlocked) types.push('HELI', 'HELI');
     if (scene.difficulty.jetUnlocked) types.push('JET', 'JET');
+    if (scene.difficulty.balloonUnlocked) types.push('BALLOON');
     if (scene.difficulty.turretUnlocked) types.push('TURRET');
     if (scene.difficulty.missileUnlocked) types.push('MISSILE');
 
@@ -91,6 +92,13 @@ export default class EnemySpawner {
       if (Math.random() < 0.35) {
         scene.spawnEnemy('JET', scene.level.randomXInRiver(y - 130, 40), y - 130);
       }
+    } else if (type === 'BALLOON') {
+      // Nasce numa borda do canal e atravessa para o outro lado
+      const y = -40 + yOffset;
+      const bounds = scene.level.getRiverBoundsAt(y);
+      const fromLeft = Math.random() < 0.5;
+      const x = fromLeft ? bounds.left + 24 : bounds.right - 24;
+      scene.spawnEnemy('BALLOON', x, y);
     } else if (type === 'TURRET') {
       const side = Math.random() < 0.5 ? -1 : 1;
       const y = -40 + yOffset;

@@ -30,6 +30,19 @@ import ScreenEffects from '../ui/ScreenEffects.js';
 
 const MAX_ENEMIES_PER_TYPE = 8;
 
+// Melhorias no estado zero. Fica fora do create porque applyPlayerState
+// precisa RESETAR as melhorias ao trocar de jogador: sem uma base limpa,
+// o jogador 2 herdaria os multiplicadores do jogador 1.
+const BASE_MODS = {
+  damageMult: 1,
+  fuelMaxMult: 1,
+  drainMult: 1,
+  hpBonus: 0,
+  fireRateMult: 1,
+  projSpeedMult: 1,
+  luckMult: 1,
+};
+
 export default class GameScene extends Phaser.Scene {
   constructor() {
     super('Game');
@@ -38,6 +51,12 @@ export default class GameScene extends Phaser.Scene {
   init(data) {
     // Retomar uma partida salva: o estado é aplicado no fim do create
     this.resumeState = (data && data.resume && saveManager.run) ? saveManager.run : null;
+
+    // Dois jogadores alternados: cada um tem aviões, pontuação e
+    // melhorias próprios, e a vez passa quando o atual perde um avião.
+    this.twoPlayers = this.resumeState
+      ? !!this.resumeState.twoPlayers
+      : !!(data && data.twoPlayers);
 
     this.difficultyKey = (this.resumeState && this.resumeState.difficulty)
       || (data && data.difficulty)
@@ -78,15 +97,7 @@ export default class GameScene extends Phaser.Scene {
 
     // ---------- Melhorias da partida (UpgradeScene) ----------
     // Multiplicadores aplicados em arma, combustível, vida e drops
-    this.mods = {
-      damageMult: 1,
-      fuelMaxMult: 1,
-      drainMult: 1,
-      hpBonus: 0,
-      fireRateMult: 1,
-      projSpeedMult: 1,
-      luckMult: 1,
-    };
+    this.mods = { ...BASE_MODS };
     this.upgradeStacks = {};
 
     // ---------- Objetivo de missão do setor ----------
@@ -130,7 +141,7 @@ export default class GameScene extends Phaser.Scene {
 
     // ---------- Inimigos (wrappers com pool por tipo) ----------
     this.enemies = [];
-    this.enemyPool = { BOAT: [], HELI: [], JET: [], TURRET: [], MISSILE: [], WARSHIP: [] };
+    this.enemyPool = { BOAT: [], HELI: [], JET: [], BALLOON: [], TURRET: [], MISSILE: [], WARSHIP: [] };
 
     // ---------- Jogador ----------
     this.player = new Player(this, viewport.cx, GAME_CONFIG.player.y);
@@ -166,6 +177,12 @@ export default class GameScene extends Phaser.Scene {
     this.lives = GAME_CONFIG.player.startLives;
     this.nextExtraLifeScore = GAME_CONFIG.player.extraLifeEvery;
 
+    // Turnos. Com um jogador existe um slot só e nada nunca troca.
+    this.currentSlot = 0;
+    this.playerSlots = this.twoPlayers
+      ? [null, this.freshPlayerState()]   // slot 0 é o jogador em cena
+      : [null];
+
     // ---------- Pontos por sobrevivência ----------
     this.time.addEvent({
       delay: 1000,
@@ -187,8 +204,22 @@ export default class GameScene extends Phaser.Scene {
       this.hud.announce(this.mission.text, '#9fb3c8', 1600);
     }
 
-    // ---------- Zumbido do motor (estilo Atari: drone de baixa frequência procedural) ----------
-    this.events.once('shutdown', () => { audioManager.stopAll(); });
+    // ---------- Pausa automática ao perder o foco ----------
+    // Sem isto, trocar de aba ou dar alt-tab deixava o avião voando
+    // sozinho — você voltava morto. Os listeners são do jogo (globais,
+    // sobrevivem à cena), então precisam ser removidos no shutdown ou
+    // se acumulariam a cada reinício de partida.
+    this.autoPause = () => {
+      if (this.state === 'playing' && this.scene.isActive()) this.pauseGame();
+    };
+    this.game.events.on('blur', this.autoPause);
+    this.game.events.on('hidden', this.autoPause);
+
+    this.events.once('shutdown', () => {
+      audioManager.stopAll();
+      this.game.events.off('blur', this.autoPause);
+      this.game.events.off('hidden', this.autoPause);
+    });
   }
 
   /** Soma pontos e concede um avião extra a cada marco de pontuação. */
@@ -316,6 +347,9 @@ export default class GameScene extends Phaser.Scene {
       mission: this.missionDisplay(),
       biome: this.level.biome.label,
       lives: this.lives,
+      oneHitKill: this.difficulty.oneHitKill,
+      turnLabel: this.twoPlayers ? this.currentPlayerLabel : '',
+      rival: this.twoPlayers ? this.rivalSummary() : null,
       time,
     });
   }
@@ -707,7 +741,9 @@ export default class GameScene extends Phaser.Scene {
   /** Dano no jogador com feedback (flash, tremor, som). */
   damagePlayer(amount) {
     if (!this.player.alive || this.player.isInvulnerable(this.time.now)) return;
-    const died = this.player.takeDamage(amount);
+    // Modo Clássico: qualquer toque é fatal, independente da quantia
+    const lethal = this.difficulty.oneHitKill ? this.player.maxHp : amount;
+    const died = this.player.takeDamage(lethal);
 
     this.resetCombo();              // receber dano quebra a cadeia de combo
     this.onMissionRelevantDamage(); // e derruba o objetivo de "sem dano"
@@ -814,9 +850,76 @@ export default class GameScene extends Phaser.Scene {
   // ==========================================================
 
   /** Fotografia do progresso permanente da partida. */
-  captureRunState() {
+  /** Estado inicial de um jogador que ainda não voou. */
+  freshPlayerState() {
     return {
-      difficulty: this.difficultyKey,
+      sector: 1,
+      score: 0,
+      lives: GAME_CONFIG.player.startLives,
+      nextExtraLifeScore: GAME_CONFIG.player.extraLifeEvery,
+      hp: GAME_CONFIG.player.maxHp,
+      maxHp: GAME_CONFIG.player.maxHp,
+      maxFuel: GAME_CONFIG.player.maxFuel,
+      bombs: GAME_CONFIG.player.startBombs,
+      mods: { ...BASE_MODS },
+      upgradeStacks: {},
+      kills: 0,
+      shotsFired: 0,
+      shotsHit: 0,
+      fuelCollected: 0,
+      bridgesDestroyed: 0,
+      bossesDefeated: 0,
+      objectivesCompleted: 0,
+      deaths: 0,
+      bestCombo: 1,
+      playTimeMs: 0,
+    };
+  }
+
+  /** Resumo do outro jogador, para a HUD mostrar os dois placares. */
+  rivalSummary() {
+    const other = this.playerSlots[1 - this.currentSlot];
+    if (!other) return null;
+    return { label: `J${2 - this.currentSlot}`, score: other.score, lives: other.lives };
+  }
+
+  /** Rótulo do jogador da vez (1 ou 2). */
+  get currentPlayerLabel() {
+    return `JOGADOR ${this.currentSlot + 1}`;
+  }
+
+  /**
+   * Passa a vez no modo de dois jogadores.
+   *
+   * Regras, como no fliperama: quem perdeu um avião guarda o estado e
+   * senta; se o outro ainda tem avião, ele assume de onde parou. Se o
+   * outro já acabou, quem perdeu continua sozinho. A partida só termina
+   * quando os DOIS ficam sem aviões.
+   *
+   * Retorna true se a partida deve continuar.
+   */
+  passTurn() {
+    // Guarda o jogador que acabou de cair
+    this.playerSlots[this.currentSlot] = this.capturePlayerState();
+
+    const other = 1 - this.currentSlot;
+    const otherState = this.playerSlots[other];
+    const otherHasPlanes = otherState && otherState.lives > 0;
+    const selfHasPlanes = this.lives > 0;
+
+    if (!otherHasPlanes && !selfHasPlanes) return false; // fim de jogo
+
+    if (otherHasPlanes) {
+      this.currentSlot = other;
+      this.applyPlayerState(otherState);
+    }
+    // Se só o atual tem avião, ele segue: nada a trocar.
+    return true;
+  }
+
+  /** Fotografia do progresso do jogador ATUAL. */
+  capturePlayerState() {
+    return {
       sector: this.sector,
       score: Math.floor(this.score),
       lives: this.lives,
@@ -842,6 +945,22 @@ export default class GameScene extends Phaser.Scene {
     };
   }
 
+  /**
+   * Fotografia da PARTIDA: dificuldade, de quem é a vez e o estado de
+   * cada jogador. Com um jogador o array tem um item só — assim o mesmo
+   * formato serve para os dois modos.
+   */
+  captureRunState() {
+    const slots = this.playerSlots.slice();
+    slots[this.currentSlot] = this.capturePlayerState();
+    return {
+      difficulty: this.difficultyKey,
+      twoPlayers: this.twoPlayers,
+      current: this.currentSlot,
+      players: slots,
+    };
+  }
+
   /** Grava o progresso (chamado ao virar setor, ao renascer e ao pausar). */
   saveRun() {
     if (!this.player.alive && this.lives <= 0) return; // partida acabada
@@ -854,7 +973,13 @@ export default class GameScene extends Phaser.Scene {
   }
 
   /** Restaura uma partida salva sobre a cena já construída. */
-  applyRunState(s) {
+  /**
+   * Coloca em cena o estado de UM jogador: pontuação, aviões, melhorias
+   * e o setor onde parou. É o mesmo caminho do checkpoint de morte, da
+   * retomada de save e da troca de turno — os três são "recomeçar este
+   * setor com este estado".
+   */
+  applyPlayerState(s) {
     this.sector = s.sector;
     this.score = s.score;
     this.lives = s.lives;
@@ -870,7 +995,7 @@ export default class GameScene extends Phaser.Scene {
     this.combo.max = s.bestCombo;
     this.priorPlayTimeMs = s.playTimeMs;
 
-    this.mods = { ...this.mods, ...s.mods };
+    this.mods = { ...BASE_MODS, ...s.mods };
     this.upgradeStacks = { ...s.upgradeStacks };
 
     // Melhorias de tanque/blindagem já estão embutidas nos máximos
@@ -885,6 +1010,14 @@ export default class GameScene extends Phaser.Scene {
     this.level.setBiome(biomeForSector(this.sector));
     this.mission = this.buildMission(this.sector);
     this.bridgeDistance = this.sectorDistance(this.sector);
+  }
+
+  /** Restaura uma partida salva (um ou dois jogadores). */
+  applyRunState(run) {
+    this.twoPlayers = !!run.twoPlayers;
+    this.playerSlots = run.players.slice();
+    this.currentSlot = Math.min(run.current, this.playerSlots.length - 1);
+    this.applyPlayerState(this.playerSlots[this.currentSlot]);
 
     this.hud.announce('MISSÃO RETOMADA', '#2ecc71', 1400);
     this.hud.announce(`SETOR ${this.sector}`, '#00e5ff', 1200);
@@ -1060,6 +1193,9 @@ export default class GameScene extends Phaser.Scene {
   /** A melhoria ainda pode ser oferecida nesta partida? */
   canOfferUpgrade(id) {
     if (id === 'bomb') return this.player.bombs < GAME_CONFIG.upgrades.maxBombs;
+    // No Clássico qualquer toque mata, então BLINDAGEM não faria nada:
+    // oferecê-la seria roubar uma das três escolhas do jogador.
+    if (id === 'hp' && this.difficulty.oneHitKill) return false;
     const entry = GAME_CONFIG.upgrades.pool.find((u) => u.id === id);
     return (this.upgradeStacks[id] || 0) < entry.maxStacks;
   }
@@ -1227,7 +1363,23 @@ export default class GameScene extends Phaser.Scene {
     this.audio.playSfx('sfx-explosion-big');
     if (!saveManager.data.settings.reduceShake) this.cameras.main.shake(350, 0.02);
 
-    // Enquanto houver aviões, a partida continua da última ponte
+    // ---------- Dois jogadores: passa a vez ----------
+    if (this.twoPlayers) {
+      const before = this.currentSlot;
+      if (this.passTurn()) {
+        const changed = this.currentSlot !== before;
+        this.hud.announce(
+          changed ? `VEZ DO ${this.currentPlayerLabel}` : `${this.currentPlayerLabel} CONTINUA`,
+          '#ffd54f', 1500,
+        );
+        this.time.delayedCall(1800, () => this.respawnAtCheckpoint());
+        return;
+      }
+      this.time.delayedCall(1500, () => this.finishGame());
+      return;
+    }
+
+    // ---------- Um jogador: continua da última ponte ----------
     if (this.lives > 0) {
       this.hud.announce(
         this.lives === 1 ? 'ÚLTIMO AVIÃO!' : `AVIÕES: ${this.lives}`,
@@ -1276,6 +1428,7 @@ export default class GameScene extends Phaser.Scene {
     this.state = 'playing';
     this.saveRun(); // grava o setor com o avião a menos
 
+    if (this.twoPlayers) this.hud.announce(this.currentPlayerLabel, '#ffd54f', 1000);
     this.hud.announce(`SETOR ${this.sector}`, '#00e5ff', 1200);
     this.hud.announce(this.mission.text, '#9fb3c8', 1500);
   }
@@ -1311,27 +1464,38 @@ export default class GameScene extends Phaser.Scene {
   finishGame() {
     const playTime = this.elapsedPlayTime();
     const finalScore = Math.floor(this.score);
-    const isRecord = saveManager.setHighScore(finalScore);
+    // O placar é gravado pela GameOverScene, que é quem colhe o nome do
+    // piloto. Aqui só decidimos SE ela vai pedir o nome.
     saveManager.clearRun(); // a partida acabou: nada a retomar
 
+    // Resultado de cada jogador (no modo de um, o array tem um item)
+    const slots = this.playerSlots.slice();
+    slots[this.currentSlot] = this.capturePlayerState();
+    const results = slots
+      .filter(Boolean)
+      .map((st, i) => ({ label: `JOGADOR ${i + 1}`, ...st }));
+
+    // As estatísticas acumuladas somam os DOIS jogadores: são da conta
+    // da máquina, não de um piloto específico.
     saveManager.addStats({
       gamesPlayed: 1,
       bestDistance: Math.floor(this.level.distance),
-      enemiesDestroyed: this.kills,
-      bossesDefeated: this.bossesDefeated,
-      bridgesDestroyed: this.bridgesDestroyed,
-      fuelCollected: this.fuelCollected,
+      enemiesDestroyed: results.reduce((n, r) => n + r.kills, 0),
+      bossesDefeated: results.reduce((n, r) => n + r.bossesDefeated, 0),
+      bridgesDestroyed: results.reduce((n, r) => n + r.bridgesDestroyed, 0),
+      fuelCollected: results.reduce((n, r) => n + r.fuelCollected, 0),
       totalPlayTimeMs: playTime,
-      shotsFired: this.shotsFired,
-      shotsHit: this.shotsHit,
-      bestCombo: this.combo.max,
-      objectivesCompleted: this.objectivesCompleted,
+      shotsFired: results.reduce((n, r) => n + r.shotsFired, 0),
+      shotsHit: results.reduce((n, r) => n + r.shotsHit, 0),
+      bestCombo: results.reduce((n, r) => Math.max(n, r.bestCombo), 0),
+      objectivesCompleted: results.reduce((n, r) => n + r.objectivesCompleted, 0),
     });
 
     this.scene.start('GameOver', {
       score: finalScore,
       highScore: saveManager.data.highScore,
-      isRecord,
+      twoPlayers: this.twoPlayers,
+      results,
       distance: Math.floor(this.level.distance),
       sector: this.sector,
       kills: this.kills,

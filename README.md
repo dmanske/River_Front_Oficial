@@ -59,17 +59,51 @@ git clone https://github.com/danielmanske/River_Front_Oficial.git
 cd River_Front_Oficial
 ```
 
-### Rodar
+### Jogar — app nativo (macOS, recomendado)
 
 ```bash
-./start.sh
+./tools/make_app.sh
 ```
 
-Ou no macOS, dê duplo clique em `Jogar.command`.
+Gera o **Sky Strike.app**: janela própria, sem abas nem barra de endereço, ícone no Dock e tela cheia nativa (⌃⌘F ou o botão verde). Clique duas vezes para jogar; arraste para `/Applications` se quiser.
 
-O navegador abre automaticamente em `http://localhost:8000`.
+O app é autocontido — o jogo é copiado para dentro do bundle. Depois de mexer no código, rode `make_app.sh` de novo para atualizá-lo.
 
-> **Nota:** ES Modules não funcionam via `file://` — é necessário um servidor HTTP.
+> Requisitos para **montar**: Command Line Tools (`xcode-select --install`). Xcode completo não é necessário.
+
+### Levar o app para outro Mac
+
+O `Sky Strike.app` vai versionado neste repositório, então em outro Mac basta clonar e clicar duas vezes. Três coisas a saber:
+
+| Requisito | Situação |
+|---|---|
+| **Processador** | O binário é universal (Intel + Apple Silicon) — roda nos dois |
+| **macOS** | 11.0 (Big Sur) ou superior |
+| **python3** | Necessário. Vem com as Command Line Tools; se faltar, o app avisa e o comando é `xcode-select --install` |
+
+O servidor local existe apenas porque o jogo usa ES Modules, que são recusados via `file://` mesmo dentro do WKWebView. Ele escuta somente em `127.0.0.1`.
+
+**Se você transferir o app por download, AirDrop ou pendrive** (em vez de `git clone`), o macOS marca o arquivo em quarentena e o Gatekeeper bloqueia com "não foi possível verificar o desenvolvedor" — o app é assinado ad-hoc, não notarizado. Solução, uma vez só:
+
+```bash
+xattr -dr com.apple.quarantine "Sky Strike.app"
+```
+
+Ou clique com o botão direito no app → **Abrir** → **Abrir** na confirmação.
+
+> Clonar pelo git **não** aplica quarentena, então esse caminho não precisa de nada.
+
+### Jogar — navegador (desenvolvimento)
+
+```bash
+./Jogar.command      # ou ./start.sh
+```
+
+Serve a pasta do projeto ao vivo e abre o navegador em `http://localhost:8000`. Editar um arquivo e recarregar já mostra a mudança. `F` alterna tela cheia.
+
+> **Nota:** ES Modules não funcionam via `file://` — daí o servidor HTTP local. Ele escuta apenas em `127.0.0.1`.
+>
+> O progresso é salvo no `localStorage`, que o navegador separa **por origem**. Se a porta 8000 estiver ocupada e o jogo abrir em outra, o save aparece vazio.
 
 ---
 

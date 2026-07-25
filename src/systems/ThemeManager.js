@@ -102,7 +102,7 @@ export const DEFAULT_THEME = 'retro';
 
 /** Chaves de textura geradas pela TextureFactory (limpas ao trocar de tema). */
 export const THEMED_TEXTURE_KEYS = [
-  'player', 'shadow', 'boat', 'heli', 'heli-rotor', 'jet',
+  'player', 'shadow', 'boat', 'heli', 'heli-rotor', 'jet', 'balloon',
   'turret-base', 'turret-barrel', 'missile-launcher', 'telegraph-line',
   'warship', 'boss-hull', 'boss-core',
   'proj-player', 'proj-enemy', 'proj-missile',

@@ -1,0 +1,8 @@
+# Lixo do Finder
+.DS_Store
+
+# O "Sky Strike.app" é versionado de propósito: é o jeito de alguém baixar
+# o repositório e jogar sem montar nada. Ele é regenerado por
+# tools/make_app.sh, então lembre de rodar o script (e commitar o app)
+# quando mexer no jogo — senão o app do repositório fica atrasado em
+# relação ao código.

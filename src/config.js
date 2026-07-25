@@ -287,6 +287,20 @@ export const GAME_CONFIG = {
       dropChance: 0.25,
       bodySize: { w: 44, h: 40 },
     },
+    // Balão: alvo lento e valioso das seções avançadas do original.
+    // Não atira e não persegue — é uma oportunidade de pontos que
+    // atravessa o canal e obriga a decidir entre caçar ou desviar.
+    BALLOON: {
+      hp: 10,
+      lightArmor: true,         // estoura com um tiro em qualquer setor
+      score: 250,
+      contactDamage: 30,
+      driftSpeed: 55,           // atravessa o canal de lado
+      bobAmplitude: 26,         // sobe e desce enquanto flutua
+      bobFreq: 1.1,
+      dropChance: 0.35,         // recompensa boa por acertar
+      bodySize: { w: 30, h: 38 },
+    },
     // Caça inimigo, como os jatos das seções avançadas do original:
     // desce MUITO mais rápido que a rolagem, não atira e persegue de
     // leve o x do jogador. A ameaça é a colisão — obriga a desviar em
@@ -402,6 +416,19 @@ export const GAME_CONFIG = {
       enemyAimSpread: 0.05,     // mira quase perfeita
       fuelDrainMult: 1.1,
     },
+    // Fidelidade ao River Raid de 1982: NÃO existe barra de vida.
+    // Qualquer toque — tiro, inimigo, margem, ponte, rocha — derruba o
+    // avião. Em troca a pressão de ondas é menor que a do Ás: o desafio
+    // vem da precisão exigida, não da quantidade de inimigos.
+    CLASSICO: {
+      label: 'Clássico',
+      spawnIntervalMult: 1.15,
+      enemySpeedMult: 1.0,
+      enemyDamageMult: 1.0,
+      enemyAimSpread: 0.16,     // mira um pouco mais perdoada
+      fuelDrainMult: 0.95,
+      oneHitKill: true,
+    },
   },
   defaultDifficulty: 'PILOTO',
 
@@ -427,6 +454,7 @@ export const GAME_CONFIG = {
     maxExtraSpawnChance: 0.55,
     heliAfterMs: 30000,            // helicópteros entram após 30 s
     jetAfterSector: 1,             // caças entram a partir do setor 2
+    balloonAfterSector: 2,         // balões entram a partir do setor 3
     turretAfterSector: 1,          // torres entram a partir do setor 2
     missileAfterSector: 1,         // lançadores de míssil a partir do setor 2
     warshipAfterSector: 1,         // navio blindado a partir do setor 2

@@ -13,6 +13,7 @@ const TEXTURES = {
   BOAT: 'boat',
   HELI: 'heli',
   JET: 'jet',
+  BALLOON: 'balloon',
   TURRET: 'turret-base',
   MISSILE: 'missile-launcher',
   WARSHIP: 'warship',
@@ -24,6 +25,7 @@ const SCROLL_FACTOR = {
   BOAT: 1,
   HELI: 0.35,
   JET: 1,        // + diveSpeed próprio: desce muito mais rápido
+  BALLOON: 0.55, // flutua: fica mais tempo em cena que o resto
   TURRET: 1,
   MISSILE: 1,
   WARSHIP: 1,
@@ -116,6 +118,8 @@ export default class Enemy {
       this.barrel.setPosition(x, y).setActive(true).setVisible(true);
     } else if (this.type === 'JET') {
       this.sprite.setAngle(0);
+    } else if (this.type === 'BALLOON') {
+      this.sprite.setAngle(0);
     } else if (this.type === 'MISSILE') {
       this.state = 'idle';
       this.telegraphUntil = 0;
@@ -138,6 +142,7 @@ export default class Enemy {
     if (this.type === 'BOAT') this.updateBoat(dt, speedMult);
     else if (this.type === 'HELI') this.updateHeli(dt, time, speedMult);
     else if (this.type === 'JET') this.updateJet(dt, speedMult);
+    else if (this.type === 'BALLOON') this.updateBalloon(dt, time, speedMult);
     else if (this.type === 'TURRET') this.updateTurret();
     else if (this.type === 'MISSILE') this.updateMissileLauncher(time);
     else if (this.type === 'WARSHIP') this.updateWarship(dt, time, speedMult);
@@ -222,6 +227,22 @@ export default class Enemy {
       this.burstLeft = this.cfg.burstCount;
       this.nextBurstShotAt = time;
     }
+  }
+
+  /**
+   * Balão: atravessa o canal de lado, subindo e descendo de leve. Não
+   * atira nem persegue — vale pontos e vira obstáculo no caminho.
+   */
+  updateBalloon(dt, time, speedMult) {
+    const s = this.sprite;
+    const bounds = this.scene.level.getRiverBoundsAt(s.y);
+    s.x += this.driftDir * this.cfg.driftSpeed * speedMult * dt;
+    if (s.x < bounds.left + 20) { s.x = bounds.left + 20; this.driftDir = 1; }
+    if (s.x > bounds.right - 20) { s.x = bounds.right - 20; this.driftDir = -1; }
+
+    // Flutuação vertical em volta da linha de rolagem
+    s.y += Math.sin(time / 1000 * this.cfg.bobFreq + this.bobSeed)
+      * this.cfg.bobAmplitude * dt;
   }
 
   /**

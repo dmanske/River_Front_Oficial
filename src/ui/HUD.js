@@ -66,6 +66,13 @@ export default class HUD {
     this.sectorText = this.makeText(W - 16, 40, 'SETOR 1', 13, '#00e5ff', 1, 0);
     this.biomeText = this.makeText(W - 16, 58, '', 11, '#9fb3c8', 1, 0);
 
+    // ---------- Dois jogadores alternados ----------
+    // Só aparecem quando o modo está ativo (ver GameScene.twoPlayers)
+    this.turnText = this.makeText(viewport.W - 16, 76, '', 12, '#ffd54f', 1, 0)
+      .setVisible(false);
+    this.rivalText = this.makeText(viewport.W - 16, 94, '', 11, '#9fb3c8', 1, 0)
+      .setVisible(false);
+
     // ---------- Centro: objetivo, combo, avisos ----------
     this.missionText = this.makeText(W / 2, 12, '', 12, '#9fb3c8', 0.5, 0);
 
@@ -118,7 +125,7 @@ export default class HUD {
     this.container.add([
       this.retroFuelBg, this.retroFuelLabelE, this.retroFuelLabelTitle, this.retroFuelLabelF,
       this.scoreText, this.sectorText, this.biomeText, this.weaponText, this.hpLabel,
-      ...this.livesIcons, this.livesOverflow,
+      ...this.livesIcons, this.livesOverflow, this.turnText, this.rivalText,
       this.bombIcon, this.bombText, this.lowFuelText, this.announceText,
       this.comboText, this.missionText,
       this.bossNameText, this.bossBarBg, this.bossBarFill,
@@ -142,9 +149,17 @@ export default class HUD {
     g.clear();
 
     // Barra de vida
-    const hpFrac = state.hp / state.maxHp;
-    this.drawBar(g, 16, 22, 170, 12, hpFrac, this.barColor(hpFrac));
-    this.hpLabel.setText(`VIDA ${Math.ceil(state.hp)}`);
+    // No Modo Clássico não existe barra de vida — mostrar uma cheia que
+    // nunca baixa seria mentira. O aviso ocupa o lugar dela.
+    if (state.oneHitKill) {
+      this.hpLabel.setText('CLÁSSICO — 1 TOQUE');
+      this.hpLabel.setColor('#ff5252');
+    } else {
+      const hpFrac = state.hp / state.maxHp;
+      this.drawBar(g, 16, 22, 170, 12, hpFrac, this.barColor(hpFrac));
+      this.hpLabel.setText(`VIDA ${Math.ceil(state.hp)}`);
+      this.hpLabel.setColor('#9fb3c8');
+    }
 
     // Medidor de combustível do rodapé (único do jogo)
     const fuelFrac = state.fuel / state.maxFuel;
@@ -169,6 +184,19 @@ export default class HUD {
     this.bombText.setText(`×${state.bombs}`);
     if (state.biome !== undefined) this.biomeText.setText(state.biome);
     if (state.lives !== undefined) this.setLives(state.lives);
+
+    // Dois jogadores: de quem é a vez, e o placar do outro
+    if (state.turnLabel) {
+      this.turnText.setText(state.turnLabel).setVisible(true);
+      if (state.rival) {
+        this.rivalText.setText(
+          `${state.rival.label}: ${state.rival.score.toLocaleString('pt-BR')}  (${state.rival.lives}✈)`,
+        ).setVisible(true);
+      }
+    } else {
+      this.turnText.setVisible(false);
+      this.rivalText.setVisible(false);
+    }
 
     // Arma atual + tempo restante do disparo duplo
     if (state.doubleShotFraction > 0) {

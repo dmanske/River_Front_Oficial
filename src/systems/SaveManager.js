@@ -7,13 +7,33 @@ import { GAME_CONFIG } from '../config.js';
 
 // Formato da partida salva. Ao mudar os campos, incremente: saves de
 // formato diferente são descartados em vez de retomados quebrados.
-const RUN_VERSION = 1;
+const RUN_VERSION = 2;
+
+/** Quantos lugares o placar guarda. */
+export const SCORE_SLOTS = 5;
+
+/** Limite do nome do piloto (cabe na largura do painel de recordes). */
+export const PILOT_NAME_MAX = 10;
+
+/** Deixa o nome em maiúsculas, sem excessos, com um padrão se vier vazio. */
+export function sanitizePilotName(raw) {
+  const clean = String(raw == null ? '' : raw)
+    .toUpperCase()
+    .replace(/[^A-Z0-9 .\-]/g, '')   // só o que o placar sabe desenhar
+    .trim()
+    .slice(0, PILOT_NAME_MAX);
+  return clean || 'PILOTO';
+}
 
 /** Gera o objeto de save padrão (também usado para "apagar dados"). */
 function defaultData() {
   return {
     version: GAME_CONFIG.save.version,
     highScore: 0,
+    // Placar dos melhores voos, do maior para o menor (ver SCORE_SLOTS).
+    // `highScore` continua existindo como atalho do primeiro lugar.
+    scores: [],
+    lastPilotName: '',   // pré-preenche o campo de nome na próxima vez
     difficulty: GAME_CONFIG.defaultDifficulty,
     tutorialDone: false,
     settings: {
@@ -27,6 +47,7 @@ function defaultData() {
       visualTheme: 'retro',      // ver src/systems/ThemeManager.js
       aircraftRetro: 'yellow',   // escolha de aeronave por tema
       aircraftNeon: 'interceptor',
+      twoPlayers: false,       // modo alternado de dois jogadores
     },
     stats: {
       gamesPlayed: 0,
@@ -63,28 +84,57 @@ function vol(value, fallback) {
 }
 
 /**
+ * Valida o placar. Se o save for de uma versão anterior (que só tinha
+ * `highScore`), converte esse número num primeiro lugar, para o recorde
+ * antigo não ser perdido na atualização.
+ */
+function validateScores(scores, legacyHighScore) {
+  const list = Array.isArray(scores) ? scores : [];
+  const clean = list
+    .filter((e) => e && typeof e === 'object')
+    .map((e) => ({
+      name: sanitizePilotName(e.name),
+      score: Math.max(0, Math.floor(num(e.score, 0))),
+      sector: Math.max(1, Math.floor(num(e.sector, 1, 1))),
+      difficulty: Object.prototype.hasOwnProperty.call(GAME_CONFIG.difficulties, e.difficulty)
+        ? e.difficulty
+        : GAME_CONFIG.defaultDifficulty,
+      at: num(e.at, 0),
+    }))
+    .filter((e) => e.score > 0);
+
+  // Save antigo: só existia um número solto
+  const legacy = Math.floor(num(legacyHighScore, 0));
+  if (clean.length === 0 && legacy > 0) {
+    clean.push({
+      name: 'PILOTO',
+      score: legacy,
+      sector: 1,
+      difficulty: GAME_CONFIG.defaultDifficulty,
+      at: 0,
+    });
+  }
+
+  return clean.sort((a, b) => b.score - a.score).slice(0, SCORE_SLOTS);
+}
+
+/**
  * Valida a partida salva campo por campo. Um save corrompido (ou de uma
  * versão antiga do jogo) é descartado em vez de quebrar a partida:
  * retornar null simplesmente esconde o botão CONTINUAR.
  */
-function validateRun(run) {
-  if (!run || typeof run !== 'object') return null;
-  if (run.version !== RUN_VERSION) return null;
-  if (!Object.prototype.hasOwnProperty.call(GAME_CONFIG.difficulties, run.difficulty)) return null;
-
-  const mods = run.mods && typeof run.mods === 'object' ? run.mods : {};
+function validatePlayerState(st) {
+  if (!st || typeof st !== 'object') return null;
+  const mods = st.mods && typeof st.mods === 'object' ? st.mods : {};
   return {
-    version: RUN_VERSION,
-    difficulty: run.difficulty,
-    savedAt: num(run.savedAt, 0),
-    sector: Math.max(1, Math.floor(num(run.sector, 1, 1))),
-    score: Math.max(0, Math.floor(num(run.score, 0))),
-    lives: Phaser.Math.Clamp(Math.floor(num(run.lives, 1, 1)), 1, 99),
-    nextExtraLifeScore: Math.max(0, Math.floor(num(run.nextExtraLifeScore, GAME_CONFIG.player.extraLifeEvery))),
-    hp: Math.max(1, num(run.hp, GAME_CONFIG.player.maxHp, 1)),
-    maxHp: Math.max(1, num(run.maxHp, GAME_CONFIG.player.maxHp, 1)),
-    maxFuel: Math.max(1, num(run.maxFuel, GAME_CONFIG.player.maxFuel, 1)),
-    bombs: Math.max(0, Math.floor(num(run.bombs, 0))),
+    sector: Math.max(1, Math.floor(num(st.sector, 1, 1))),
+    score: Math.max(0, Math.floor(num(st.score, 0))),
+    lives: Phaser.Math.Clamp(Math.floor(num(st.lives, 0)), 0, 99),
+    nextExtraLifeScore: Math.max(0, Math.floor(num(st.nextExtraLifeScore, GAME_CONFIG.player.extraLifeEvery))),
+    hp: Math.max(1, num(st.hp, GAME_CONFIG.player.maxHp, 1)),
+    maxHp: Math.max(1, num(st.maxHp, GAME_CONFIG.player.maxHp, 1)),
+    maxFuel: Math.max(1, num(st.maxFuel, GAME_CONFIG.player.maxFuel, 1)),
+    bombs: Math.max(0, Math.floor(num(st.bombs, 0))),
     mods: {
       damageMult: num(mods.damageMult, 1, 0.1),
       fuelMaxMult: num(mods.fuelMaxMult, 1, 0.1),
@@ -94,17 +144,46 @@ function validateRun(run) {
       projSpeedMult: num(mods.projSpeedMult, 1, 0.1),
       luckMult: num(mods.luckMult, 1, 0.1),
     },
-    upgradeStacks: run.upgradeStacks && typeof run.upgradeStacks === 'object' ? run.upgradeStacks : {},
-    kills: Math.floor(num(run.kills, 0)),
-    shotsFired: Math.floor(num(run.shotsFired, 0)),
-    shotsHit: Math.floor(num(run.shotsHit, 0)),
-    fuelCollected: num(run.fuelCollected, 0),
-    bridgesDestroyed: Math.floor(num(run.bridgesDestroyed, 0)),
-    bossesDefeated: Math.floor(num(run.bossesDefeated, 0)),
-    objectivesCompleted: Math.floor(num(run.objectivesCompleted, 0)),
-    deaths: Math.floor(num(run.deaths, 0)),
-    bestCombo: Math.max(1, Math.floor(num(run.bestCombo, 1, 1))),
-    playTimeMs: num(run.playTimeMs, 0),
+    upgradeStacks: st.upgradeStacks && typeof st.upgradeStacks === 'object' ? st.upgradeStacks : {},
+    kills: Math.floor(num(st.kills, 0)),
+    shotsFired: Math.floor(num(st.shotsFired, 0)),
+    shotsHit: Math.floor(num(st.shotsHit, 0)),
+    fuelCollected: num(st.fuelCollected, 0),
+    bridgesDestroyed: Math.floor(num(st.bridgesDestroyed, 0)),
+    bossesDefeated: Math.floor(num(st.bossesDefeated, 0)),
+    objectivesCompleted: Math.floor(num(st.objectivesCompleted, 0)),
+    deaths: Math.floor(num(st.deaths, 0)),
+    bestCombo: Math.max(1, Math.floor(num(st.bestCombo, 1, 1))),
+    playTimeMs: num(st.playTimeMs, 0),
+  };
+}
+
+/**
+ * Valida a partida salva. Um save corrompido, ou de um formato antigo,
+ * é descartado em vez de retomado quebrado: devolver null simplesmente
+ * esconde o botão CONTINUAR MISSÃO.
+ *
+ * O formato guarda um ARRAY de jogadores (um item no modo solo), para
+ * que o modo alternado de dois jogadores use o mesmo caminho.
+ */
+function validateRun(run) {
+  if (!run || typeof run !== 'object') return null;
+  if (run.version !== RUN_VERSION) return null;
+  if (!Object.prototype.hasOwnProperty.call(GAME_CONFIG.difficulties, run.difficulty)) return null;
+  if (!Array.isArray(run.players) || run.players.length === 0) return null;
+
+  const players = run.players.map(validatePlayerState);
+  // Ao menos o jogador da vez precisa ser válido e ter avião
+  const current = Phaser.Math.Clamp(Math.floor(num(run.current, 0)), 0, players.length - 1);
+  if (!players[current] || players[current].lives <= 0) return null;
+
+  return {
+    version: RUN_VERSION,
+    difficulty: run.difficulty,
+    savedAt: num(run.savedAt, 0),
+    twoPlayers: bool(run.twoPlayers, false),
+    current,
+    players,
   };
 }
 
@@ -146,6 +225,10 @@ class SaveManager {
     return {
       version: d.version, // versão é sempre a do código (migrações futuras aqui)
       highScore: Math.floor(num(saved.highScore, d.highScore)),
+      scores: validateScores(saved.scores, saved.highScore),
+      lastPilotName: typeof saved.lastPilotName === 'string'
+        ? saved.lastPilotName.slice(0, PILOT_NAME_MAX)
+        : d.lastPilotName,
       difficulty: Object.prototype.hasOwnProperty.call(GAME_CONFIG.difficulties, saved.difficulty)
         ? saved.difficulty
         : d.difficulty,
@@ -162,6 +245,7 @@ class SaveManager {
         visualTheme: typeof s.visualTheme === 'string' ? s.visualTheme : d.settings.visualTheme,
         aircraftRetro: typeof s.aircraftRetro === 'string' ? s.aircraftRetro : d.settings.aircraftRetro,
         aircraftNeon: typeof s.aircraftNeon === 'string' ? s.aircraftNeon : d.settings.aircraftNeon,
+        twoPlayers: bool(s.twoPlayers, d.settings.twoPlayers),
       },
       stats: {
         gamesPlayed: Math.floor(num(st.gamesPlayed, 0)),
@@ -210,6 +294,53 @@ class SaveManager {
       return true;
     }
     return false;
+  }
+
+  // ---------- Placar de recordes ----------
+
+  /** Os melhores voos, do maior para o menor. */
+  get scores() {
+    return this.data.scores;
+  }
+
+  /**
+   * Essa pontuação entra no placar? Serve para decidir se vale pedir o
+   * nome do piloto ANTES de gravar — pedir nome para uma pontuação que
+   * não entra seria só atrito.
+   */
+  qualifiesForScores(score) {
+    if (score <= 0) return false;
+    if (this.data.scores.length < SCORE_SLOTS) return true;
+    return score > this.data.scores[this.data.scores.length - 1].score;
+  }
+
+  /**
+   * Registra um voo no placar. Retorna a posição (1 = primeiro lugar)
+   * ou 0 se não entrou.
+   */
+  addScore(entry) {
+    const clean = {
+      name: sanitizePilotName(entry.name),
+      score: Math.max(0, Math.floor(num(entry.score, 0))),
+      sector: Math.max(1, Math.floor(num(entry.sector, 1, 1))),
+      difficulty: Object.prototype.hasOwnProperty.call(GAME_CONFIG.difficulties, entry.difficulty)
+        ? entry.difficulty
+        : GAME_CONFIG.defaultDifficulty,
+      at: Date.now(),
+    };
+    if (clean.score <= 0) return 0;
+
+    this.data.scores.push(clean);
+    this.data.scores.sort((a, b) => b.score - a.score);
+    this.data.scores = this.data.scores.slice(0, SCORE_SLOTS);
+
+    // `highScore` acompanha o primeiro lugar (usado no menu e no fim de jogo)
+    this.data.highScore = this.data.scores[0].score;
+    this.data.lastPilotName = clean.name;
+    this.save();
+
+    const position = this.data.scores.indexOf(clean) + 1;
+    return position > 0 ? position : 0;
   }
 
   setDifficulty(key) {

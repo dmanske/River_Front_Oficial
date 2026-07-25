@@ -215,6 +215,25 @@ function buildAircraft(f) {
     g.fillRect(17, 7, 4, 6);
   });
 
+  // Balão (32×44): envelope luminoso com gomos e cesta escura.
+  f.make('balloon', 32, 44, (g) => {
+    g.fillStyle(RED, 0.22);                       // halo
+    g.fillEllipse(16, 15, 30, 30);
+    g.fillStyle(0xc0392b, 1);                     // envelope
+    g.fillEllipse(16, 15, 26, 27);
+    g.fillStyle(YELLOW, 0.9);                     // gomos claros
+    g.fillEllipse(16, 15, 9, 27);
+    g.lineStyle(1.5, ORANGE, 0.9);                // contorno
+    g.strokeEllipse(16, 15, 26, 27);
+    g.lineStyle(1, 0x2a2018, 1);                  // cabos
+    g.lineBetween(10, 27, 12, 33);
+    g.lineBetween(22, 27, 20, 33);
+    g.fillStyle(0x5c3b1a, 1);                     // cesta
+    g.fillRoundedRect(11, 33, 10, 8, 2);
+    g.lineStyle(1, 0x2a2018, 1);
+    g.strokeRoundedRect(11, 33, 10, 8, 2);
+  });
+
   // Caça inimigo (40×40) apontando para BAIXO: mergulha na direção do
   // jogador. Contorno vermelho para ler como ameaça, ao contrário do
   // ciano que marca tudo que é do jogador.

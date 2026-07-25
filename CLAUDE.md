@@ -6,11 +6,32 @@ Phaser 3 + ES Modules, **sem bundler e sem `package.json`** — é servido como 
 ## Rodar
 
 ```bash
-./Jogar.command      # sobe servidor local (acha porta livre) e abre o navegador
+./Jogar.command        # desenvolvimento: serve a pasta ao vivo, abre o navegador
+./tools/make_app.sh    # monta o Sky Strike.app (janela nativa, sem navegador)
 ```
 
 ES Modules não funcionam via `file://`; abrir o `index.html` direto **não** funciona.
 Não existe suíte de testes nem lint — validação é sintaxe (`node --check`) + jogar.
+
+## Empacotamento (tools/)
+
+- `server.py` — o **único** servidor HTTP, usado pelos dois caminhos. Anuncia a porta
+  escolhida em stdout como `PORT <n>`; quem chama lê essa linha em vez de supor a porta.
+  É `ThreadingHTTPServer` de propósito: com fila única, os ~35 módulos ES pedidos em
+  paralelo derrubavam conexões (`ERR_CONNECTION_RESET`) e o jogo abria em tela preta.
+- `launcher.m` — app nativo Cocoa + WKWebView, compilado por `make_app.sh`. Precisa ser
+  binário, não script: um `.app` com executável de script é atribuído pelo macOS ao
+  INTERPRETADOR, então o TCC registrava os pedidos como vindos de `com.apple.bash` e
+  barrava o acesso a `~/Documents` sem chance de autorização.
+- `make_app.sh` — monta o bundle **autocontido** (o jogo é copiado para
+  `Contents/Resources/game`). Nada é lido de pasta protegida, então nenhuma permissão é
+  pedida e o app é portátil. Compila UNIVERSAL (`-arch arm64 -arch x86_64`): sem isso, um
+  app montado em Apple Silicon não abre em Mac Intel.
+- O `Sky Strike.app` **é versionado** — é o que permite clonar e jogar sem montar nada.
+  Como ele é um retrato do código, rode `make_app.sh` e commite o app junto com mudanças
+  no jogo, senão o app do repositório fica atrasado.
+- Dependência externa que sobra: `python3` (Command Line Tools), só para o servidor HTTP
+  local. Ele existe porque ES Modules são recusados via `file://` até no WKWebView.
 
 ## Onde as coisas moram
 

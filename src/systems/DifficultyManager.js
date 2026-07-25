@@ -50,6 +50,11 @@ export default class DifficultyManager {
     return this.preset.fuelDrainMult;
   }
 
+  /** Modo Clássico: qualquer toque derruba o avião (sem barra de vida). */
+  get oneHitKill() {
+    return !!this.preset.oneHitKill;
+  }
+
   /**
    * Vida dos inimigos: +12% por setor, mas com TETO.
    * Sem o teto, setores altos transformavam inimigos comuns em
@@ -89,6 +94,11 @@ export default class DifficultyManager {
   /** Caças entram a partir do setor configurado. */
   get jetUnlocked() {
     return this.sector > RAMP.jetAfterSector;
+  }
+
+  /** Balões entram a partir do setor configurado. */
+  get balloonUnlocked() {
+    return this.sector > RAMP.balloonAfterSector;
   }
 
   /** Torres entram a partir do setor configurado. */

@@ -176,25 +176,35 @@ export default class MenuScene extends Phaser.Scene {
     // secundária, para não sobrescrever o progresso por engano.
     const run = saveManager.run;
     if (run) {
-      this.makeButton(cx, 296, 260, 50, 'CONTINUAR MISSÃO', () => this.continueRun(), { primary: true, fontSize: 20 });
-      this.add.text(cx, 330, `Setor ${run.sector} • ${run.score.toLocaleString('pt-BR')} pts • ${run.lives} ${run.lives === 1 ? 'avião' : 'aviões'}`, {
+      const p = run.players[run.current] || run.players[0];
+      const modo = run.twoPlayers ? '2 jogadores • ' : '';
+      this.makeButton(cx, 290, 260, 48, 'CONTINUAR MISSÃO', () => this.continueRun(), { primary: true, fontSize: 20 });
+      this.add.text(cx, 322, `${modo}Setor ${p.sector} • ${p.score.toLocaleString('pt-BR')} pts • ${p.lives} ${p.lives === 1 ? 'avião' : 'aviões'}`, {
         fontFamily: this.font, fontSize: '12px', color: this.ui.dimText,
       }).setOrigin(0.5);
       this.newGameArmed = false;
-      this.newGameBtn = this.makeButton(cx, 364, 200, 40, 'NOVA MISSÃO', () => this.confirmNewGame(), { fontSize: 15 });
+      this.newGameBtn = this.makeButton(cx - 62, 356, 116, 36, 'NOVA', () => this.confirmNewGame(), { fontSize: 13 });
+      this.playersBtn = this.makeButton(cx + 62, 356, 116, 36, '', () => this.toggleTwoPlayers(), { fontSize: 13 });
     } else {
-      this.makeButton(cx, 320, 240, 54, 'JOGAR', () => this.startGame(), { primary: true, fontSize: 24 });
+      this.makeButton(cx, 312, 240, 50, 'JOGAR', () => this.startGame(), { primary: true, fontSize: 24 });
+      this.playersBtn = this.makeButton(cx, 358, 200, 34, '', () => this.toggleTwoPlayers(), { fontSize: 13 });
     }
+    this.refreshPlayersLabel();
 
     // ---------- Dificuldade ----------
+    // A fileira se adapta à quantidade de presets: com a entrada do
+    // Clássico são 4, e posições fixas para 3 jogavam o último fora da tela.
     this.sectionLabel(cx, 392, 'DIFICULDADE');
     this.diffButtons = {};
-    Object.keys(GAME_CONFIG.difficulties).forEach((key, i) => {
-      const x = cx + (i - 1) * 130;
-      this.diffButtons[key] = this.makeButton(x, 428, 120, 40,
+    const diffKeys = Object.keys(GAME_CONFIG.difficulties);
+    const diffW = Math.min(120, Math.floor(500 / diffKeys.length) - 6);
+    const diffGap = diffW + 6;
+    diffKeys.forEach((key, i) => {
+      const x = cx + (i - (diffKeys.length - 1) / 2) * diffGap;
+      this.diffButtons[key] = this.makeButton(x, 428, diffW, 40,
         GAME_CONFIG.difficulties[key].label,
         () => this.selectDifficulty(key),
-        { fontSize: 16 });
+        { fontSize: diffKeys.length > 3 ? 13 : 16 });
     });
     this.refreshDifficultyButtons();
 
@@ -217,7 +227,9 @@ export default class MenuScene extends Phaser.Scene {
 
     this.buildAircraftPicker(cx);
 
-    this.makeButton(cx, 696, 240, 46, 'CONFIGURAÇÕES', () => this.openSettings(), { fontSize: 17 });
+    // Duas colunas para caber sem empurrar o resto para fora da tela
+    this.makeButton(cx - 62, 696, 116, 46, 'RECORDES', () => this.openScores(), { fontSize: 14 });
+    this.makeButton(cx + 62, 696, 116, 46, 'AJUSTES', () => this.openSettings(), { fontSize: 14 });
     this.makeButton(cx, 744, 240, 46, 'COMO JOGAR', () => this.openHelp(), { fontSize: 17 });
 
     // Tela cheia. O navegador só permite entrar em tela cheia a partir
@@ -230,6 +242,92 @@ export default class MenuScene extends Phaser.Scene {
     // Sair. Confirmação em duas etapas, como os outros botões sem volta.
     this.quitArmed = false;
     this.quitBtn = this.makeButton(cx, 840, 240, 42, 'SAIR', () => this.confirmQuit(), { fontSize: 15 });
+  }
+
+  // ----------------------------------------------------------
+  // Recordes e Ficha do Piloto
+  //
+  // As estatísticas acumuladas já eram gravadas a cada partida, mas
+  // nada no jogo as mostrava. Aqui elas ganham uma tela junto do placar.
+  // ----------------------------------------------------------
+  openScores() {
+    const { container, cx, cy } = this.makePanel('RECORDES E FICHA', 700);
+    const scores = saveManager.scores;
+    const st = saveManager.data.stats;
+    let y = cy - 300;
+
+    // ---------- Placar ----------
+    const header = (text, yy) => this.add.text(cx - 190, yy, text, {
+      fontFamily: this.font, fontSize: '13px', fontStyle: 'bold', color: '#ffd54f',
+    }).setOrigin(0, 0.5);
+    container.add(header('MELHORES VOOS', y));
+    y += 26;
+
+    if (scores.length === 0) {
+      container.add(this.add.text(cx, y + 10, 'Nenhum recorde ainda — voe alto.', {
+        fontFamily: this.font, fontSize: '13px', color: this.ui.dimText,
+      }).setOrigin(0.5));
+      y += 40;
+    } else {
+      scores.forEach((entry, i) => {
+        const line = y + i * 26;
+        const gold = i === 0 ? '#ffd54f' : '#ffffff';
+        container.add(this.add.text(cx - 190, line, `${i + 1}º`, {
+          fontFamily: this.font, fontSize: '13px', fontStyle: 'bold', color: gold,
+        }).setOrigin(0, 0.5));
+        container.add(this.add.text(cx - 158, line, entry.name, {
+          fontFamily: this.font, fontSize: '13px', color: gold,
+        }).setOrigin(0, 0.5));
+        container.add(this.add.text(cx + 74, line, entry.score.toLocaleString('pt-BR'), {
+          fontFamily: this.font, fontSize: '13px', fontStyle: 'bold', color: gold,
+        }).setOrigin(1, 0.5));
+        const diff = GAME_CONFIG.difficulties[entry.difficulty];
+        container.add(this.add.text(cx + 190, line, `set.${entry.sector} · ${diff ? diff.label : '—'}`, {
+          fontFamily: this.font, fontSize: '11px', color: this.ui.dimText,
+        }).setOrigin(1, 0.5));
+      });
+      y += scores.length * 26 + 16;
+    }
+
+    // ---------- Ficha do Piloto ----------
+    container.add(header('FICHA DO PILOTO', y));
+    y += 24;
+
+    const accuracy = st.shotsFired > 0 ? Math.round((st.shotsHit / st.shotsFired) * 100) : 0;
+    const rows = [
+      ['Partidas jogadas', `${st.gamesPlayed}`],
+      ['Tempo total de voo', this.formatDuration(st.totalPlayTimeMs)],
+      ['Maior distância', `${(st.bestDistance / 1000).toFixed(1)} km`],
+      ['Inimigos destruídos', `${st.enemiesDestroyed}`],
+      ['Pontes derrubadas', `${st.bridgesDestroyed}`],
+      ['Chefes derrotados', `${st.bossesDefeated}`],
+      ['Objetivos cumpridos', `${st.objectivesCompleted}`],
+      ['Melhor combo', `x${st.bestCombo}`],
+      ['Precisão geral', `${accuracy}%  (${st.shotsHit}/${st.shotsFired})`],
+      ['Combustível coletado', `${Math.floor(st.fuelCollected)}`],
+    ];
+    rows.forEach(([label, value], i) => {
+      const line = y + i * 24;
+      container.add(this.add.text(cx - 190, line, label, {
+        fontFamily: this.font, fontSize: '12px', color: this.ui.dimText,
+      }).setOrigin(0, 0.5));
+      container.add(this.add.text(cx + 190, line, value, {
+        fontFamily: this.font, fontSize: '12px', fontStyle: 'bold', color: '#ffffff',
+      }).setOrigin(1, 0.5));
+    });
+
+    container.add(this.makeButton(cx, cy + 308, 200, 44, 'FECHAR', () => this.closeOverlay(), { primary: true, fontSize: 16 }));
+  }
+
+  /** Duração legível: usa horas só quando passa de uma hora. */
+  formatDuration(ms) {
+    const total = Math.floor(ms / 1000);
+    const h = Math.floor(total / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    const s = total % 60;
+    if (h > 0) return `${h}h ${String(m).padStart(2, '0')}min`;
+    if (m > 0) return `${m}min ${String(s).padStart(2, '0')}s`;
+    return `${s}s`;
   }
 
   /**
@@ -399,7 +497,26 @@ export default class MenuScene extends Phaser.Scene {
   }
 
   startGame() {
-    this.scene.start('Game', { difficulty: saveManager.data.difficulty });
+    this.scene.start('Game', {
+      difficulty: saveManager.data.difficulty,
+      twoPlayers: !!saveManager.data.settings.twoPlayers,
+    });
+  }
+
+  /**
+   * Alterna entre um e dois jogadores. A preferência fica nas settings
+   * para o menu abrir do jeito que você deixou.
+   */
+  toggleTwoPlayers() {
+    const atual = !!saveManager.data.settings.twoPlayers;
+    saveManager.setSetting('twoPlayers', !atual);
+    this.refreshPlayersLabel();
+  }
+
+  refreshPlayersLabel() {
+    if (!this.playersBtn) return;
+    const dois = !!saveManager.data.settings.twoPlayers;
+    this.playersBtn.setLabel(dois ? '2 JOGADORES' : '1 JOGADOR');
   }
 
   /** Retoma a partida salva (a GameScene aplica o estado no create). */

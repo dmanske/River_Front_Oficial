@@ -32,5 +32,32 @@
     }
   </script>
   <script type="module" src="src/main.js"></script>
+
+  <!-- Sinal de vida para o "Sky Strike.app".
+       O app sobe o servidor sem janela de Terminal, então não há o que
+       fechar para pará-lo: quem avisa é esta página. Um sinal periódico
+       diz "ainda estou jogando", e sendBeacon avisa na saída.
+       Fora do app (Jogar.command, ou outro servidor) as rotas /__alive e
+       /__bye simplesmente não existem, e o erro é ignorado. -->
+  <script>
+    (function () {
+      if (location.protocol !== 'http:' && location.protocol !== 'https:') return;
+
+      var vivo = true;
+      var avisar = function () {
+        if (!vivo) return;
+        fetch('/__alive', { cache: 'no-store' }).catch(function () {});
+      };
+      avisar();
+      setInterval(avisar, 10000);
+
+      // pagehide cobre fechar a aba, navegar e recarregar. O servidor
+      // espera alguns segundos antes de encerrar, então um F5 não o mata.
+      window.addEventListener('pagehide', function () {
+        vivo = false;
+        if (navigator.sendBeacon) navigator.sendBeacon('/__bye', '1');
+      });
+    }());
+  </script>
 </body>
 </html>

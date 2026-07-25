@@ -108,6 +108,23 @@ function buildOriginalSprites(f) {
   }
 
   // Depósito alto (32×56), do tamanho da hitbox de sobrevoo
+  // Balão (32×44): envelope listrado e cesta. Alvo lento e valioso.
+  f.make('balloon', 32, 44, (g) => f.pxMap(g, [
+    '..rrrr..',
+    '.rrwwrr.',
+    'rrrwwrrr',
+    'rrwwwwrr',
+    'rrrwwrrr',
+    '.rrwwrr.',
+    '..rrrr..',
+    '...kk...',
+    '..bbbb..',
+    '..bbbb..',
+    '........',
+  ], {
+    r: PAL.red, w: PAL.yellowLt, k: PAL.dark, b: PAL.brownDark,
+  }, 4));
+
   // Caça inimigo (40×40), desenhado apontando para BAIXO: ele mergulha
   // na direção do jogador. Cinza claro com núcleo vermelho para
   // destacar contra a água e ler como ameaça.
