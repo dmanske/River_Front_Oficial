@@ -49,6 +49,38 @@ export default class TextureFactory {
   }
 
   /**
+   * Cria uma textura repintando a SILHUETA de outra: mantém o canal
+   * alpha do original e troca a cor por completo.
+   *
+   * É assim que a escolha de cor do avião retrô funciona sem redesenhar
+   * nada — os sprites do Atari são de 1 bit com transparência, então a
+   * silhueta é exata. Não daria com `setTint`, que multiplica: o jato é
+   * amarelo (sem canal azul), e multiplicar nunca produziria preto.
+   *
+   * `color` é uma string CSS ('#242424').
+   */
+  recolorSilhouette(key, srcKey, color) {
+    const textures = this.scene.textures;
+    if (!textures.exists(srcKey)) return false;
+
+    const src = textures.get(srcKey).getSourceImage();
+    if (textures.exists(key)) textures.remove(key);
+
+    const canvasTex = textures.createCanvas(key, src.width, src.height);
+    if (!canvasTex) return false;
+    const ctx = canvasTex.getContext();
+    ctx.clearRect(0, 0, src.width, src.height);
+    ctx.drawImage(src, 0, 0);
+    // 'source-in' pinta apenas onde já havia alpha — a silhueta
+    ctx.globalCompositeOperation = 'source-in';
+    ctx.fillStyle = color;
+    ctx.fillRect(0, 0, src.width, src.height);
+    ctx.globalCompositeOperation = 'source-over';
+    canvasTex.refresh();
+    return true;
+  }
+
+  /**
    * Pinta um mapa de pixels: `rows` são linhas de caracteres e
    * `palette` mapeia cada caractere para uma cor (ou null/ausente
    * para transparente). Cada caractere vira um bloco de `scale`

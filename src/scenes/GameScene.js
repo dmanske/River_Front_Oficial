@@ -34,7 +34,11 @@ export default class GameScene extends Phaser.Scene {
   }
 
   init(data) {
-    this.difficultyKey = (data && data.difficulty)
+    // Retomar uma partida salva: o estado é aplicado no fim do create
+    this.resumeState = (data && data.resume && saveManager.run) ? saveManager.run : null;
+
+    this.difficultyKey = (this.resumeState && this.resumeState.difficulty)
+      || (data && data.difficulty)
       || saveManager.data.difficulty
       || GAME_CONFIG.defaultDifficulty;
   }
@@ -57,6 +61,7 @@ export default class GameScene extends Phaser.Scene {
     this.fuelCollected = 0;
     this.bridgesDestroyed = 0;
     this.bossesDefeated = 0;
+    this.deaths = 0;
     this.scrollSpeed = GAME_CONFIG.scroll.cruiseSpeed;
     this.fuelEmptySince = null;
     this.lowFuelWarned = false;
@@ -122,7 +127,7 @@ export default class GameScene extends Phaser.Scene {
 
     // ---------- Inimigos (wrappers com pool por tipo) ----------
     this.enemies = [];
-    this.enemyPool = { BOAT: [], HELI: [], TURRET: [], MISSILE: [], WARSHIP: [] };
+    this.enemyPool = { BOAT: [], HELI: [], JET: [], TURRET: [], MISSILE: [], WARSHIP: [] };
 
     // ---------- Jogador ----------
     this.player = new Player(this, GAME_CONFIG.width / 2, GAME_CONFIG.player.y);
@@ -149,8 +154,9 @@ export default class GameScene extends Phaser.Scene {
     this.tutorial = { active: false, index: 0, timer: null };
     if (!saveManager.data.tutorialDone) this.startTutorial();
 
-    // ---------- Pontuação e Bônus de Vida Extra (Atari 2600: a cada 10.000 pts) ----------
-    this.nextExtraLifeScore = 10000;
+    // ---------- Vidas (como no original: 3 aviões + 1 a cada 10.000 pts) ----------
+    this.lives = GAME_CONFIG.player.startLives;
+    this.nextExtraLifeScore = GAME_CONFIG.player.extraLifeEvery;
 
     // ---------- Pontos por sobrevivência ----------
     this.time.addEvent({
@@ -161,23 +167,33 @@ export default class GameScene extends Phaser.Scene {
       },
     });
 
-    this.hud.announce('SETOR 1', '#00e5ff', 1200);
-    this.hud.announce(this.level.biome.label.toUpperCase(), '#9fb3c8', 1400);
-    this.hud.announce(this.mission.text, '#9fb3c8', 1600);
+    // ---------- Partida retomada ----------
+    // Aplicado por último: sobrescreve o estado recém-criado
+    this.priorPlayTimeMs = 0;
+    if (this.resumeState) {
+      this.applyRunState(this.resumeState);
+    } else {
+      saveManager.clearRun(); // nova partida invalida o save anterior
+      this.hud.announce('SETOR 1', '#00e5ff', 1200);
+      this.hud.announce(this.level.biome.label.toUpperCase(), '#9fb3c8', 1400);
+      this.hud.announce(this.mission.text, '#9fb3c8', 1600);
+    }
 
     // ---------- Zumbido do motor (estilo Atari: drone de baixa frequência procedural) ----------
     this.events.once('shutdown', () => { audioManager.stopAll(); });
   }
 
-  /** Adiciona pontos de pontuação e verifica marco de 10.000 pts para Vida Extra */
+  /** Soma pontos e concede um avião extra a cada marco de pontuação. */
   addScore(amount) {
     this.score += amount;
-    if (this.score >= this.nextExtraLifeScore) {
-      this.nextExtraLifeScore += 10000;
-      this.player.heal(35);
+    while (this.score >= this.nextExtraLifeScore) {
+      this.nextExtraLifeScore += GAME_CONFIG.player.extraLifeEvery;
+      this.lives += 1; // avião extra de verdade, como no original
       this.audio.playSectorBonus();
-      this.hud.announce('VIDA EXTRA! (+10.000 PTS)', '#ffd54f', 1800);
-      this.hud.popup(this.player.x, this.player.y - 40, 'VIDA EXTRA (+10.000 PTS)', '#ffd54f');
+      this.hud.announce('AVIÃO EXTRA!', '#ffd54f', 1800);
+      if (this.player.alive) {
+        this.hud.popup(this.player.x, this.player.y - 40, '+1 AVIÃO', '#ffd54f');
+      }
     }
   }
 
@@ -286,6 +302,7 @@ export default class GameScene extends Phaser.Scene {
       lowFuel: this.player.alive && this.player.fuel <= CFG.fuel.lowFuelWarnAt,
       mission: this.missionDisplay(),
       biome: this.level.biome.label,
+      lives: this.lives,
       time,
     });
   }
@@ -401,6 +418,26 @@ export default class GameScene extends Phaser.Scene {
       this.player.sprite.x = maxX;
       this.player.vx = -Math.abs(this.player.vx) * 0.3;
       hitBank = true;
+    }
+
+    // Ilha central: é terra no meio do rio. Raspar nela custa igual à
+    // margem, e o avião é empurrado para o canal mais próximo — ou
+    // seja, atravessar a ilha nunca é atalho.
+    if (!hitBank && b.island) {
+      const islandMinX = b.island.left - margin - half;  // limite do canal esquerdo
+      const islandMaxX = b.island.right + margin + half; // limite do canal direito
+      if (this.player.x > islandMinX && this.player.x < islandMaxX) {
+        const toLeft = this.player.x - islandMinX;
+        const toRight = islandMaxX - this.player.x;
+        if (toLeft <= toRight) {
+          this.player.sprite.x = Math.max(minX, islandMinX);
+          this.player.vx = -Math.abs(this.player.vx) * 0.3;
+        } else {
+          this.player.sprite.x = Math.min(maxX, islandMaxX);
+          this.player.vx = Math.abs(this.player.vx) * 0.3;
+        }
+        hitBank = true;
+      }
     }
 
     if (hitBank) this.damagePlayer(GAME_CONFIG.player.bankCrashDamage);
@@ -604,14 +641,15 @@ export default class GameScene extends Phaser.Scene {
     this.damagePlayer(GAME_CONFIG.player.bridgeContactDamage);
   }
 
-  // Como no River Raid original, dá para destruir o depósito a tiros
-  // por pontos — mas só com fogo deliberado (ver fuel.depotHp), para
-  // que um disparo perdido não custe o reabastecimento.
+  // Destruir o depósito vale pontos, como no original. À queima-roupa
+  // (sobrevoando) um tiro basta; de longe exige fogo deliberado.
+  // Ver GAME_CONFIG.fuel.depotHp para o porquê dos dois regimes.
   onPlayerProjectileHitsPowerUp(proj, powerUp) {
     proj.deactivate();
     this.shotsHit += 1;
 
-    powerUp.hp -= proj.damage;
+    const pointBlank = this.isPlayerOver(powerUp);
+    powerUp.hp -= pointBlank ? powerUp.hp : proj.damage;
     if (powerUp.hp > 0) {
       powerUp.setTintFill(0xffffff);
       this.time.delayedCall(50, () => { if (powerUp.active) powerUp.clearTint(); });
@@ -626,6 +664,15 @@ export default class GameScene extends Phaser.Scene {
     this.audio.playExplosion(false);
     this.addScore(score);
     this.hud.popup(x, y, `+${score}`, '#ffd54f');
+  }
+
+  /** O avião está sobrepondo este item agora? (mesma checagem do overlap) */
+  isPlayerOver(powerUp) {
+    if (!this.player.alive) return false;
+    const pb = GAME_CONFIG.player.bodySize;
+    const ib = POWERUP_TYPES[powerUp.type].body;
+    return Math.abs(this.player.x - powerUp.x) < (pb.w + ib.w) / 2
+      && Math.abs(this.player.y - powerUp.y) < (pb.h + ib.h) / 2;
   }
 
   onPlayerCollectsPowerUp(powerUp) {
@@ -741,6 +788,100 @@ export default class GameScene extends Phaser.Scene {
     return this.sector % GAME_CONFIG.boss.everyNSectors === 0;
   }
 
+  // ==========================================================
+  // Salvar / retomar partida
+  //
+  // O save é sempre tirado no INÍCIO de um setor: assim retomar é
+  // simplesmente "recomeçar este setor", o mesmo caminho já usado
+  // pelo checkpoint de morte. Não há necessidade de serializar
+  // inimigos, projéteis ou a geometria do rio.
+  // ==========================================================
+
+  /** Fotografia do progresso permanente da partida. */
+  captureRunState() {
+    return {
+      difficulty: this.difficultyKey,
+      sector: this.sector,
+      score: Math.floor(this.score),
+      lives: this.lives,
+      nextExtraLifeScore: this.nextExtraLifeScore,
+      // Vida atual é preservada; o combustível é reposto ao retomar,
+      // porque o setor recomeça do zero em distância
+      hp: Math.ceil(this.player.hp),
+      maxHp: this.player.maxHp,
+      maxFuel: this.player.maxFuel,
+      bombs: this.player.bombs,
+      mods: { ...this.mods },
+      upgradeStacks: { ...this.upgradeStacks },
+      kills: this.kills,
+      shotsFired: this.shotsFired,
+      shotsHit: this.shotsHit,
+      fuelCollected: this.fuelCollected,
+      bridgesDestroyed: this.bridgesDestroyed,
+      bossesDefeated: this.bossesDefeated,
+      objectivesCompleted: this.objectivesCompleted,
+      deaths: this.deaths,
+      bestCombo: this.combo.max,
+      playTimeMs: this.elapsedPlayTime(),
+    };
+  }
+
+  /** Grava o progresso (chamado ao virar setor, ao renascer e ao pausar). */
+  saveRun() {
+    if (!this.player.alive && this.lives <= 0) return; // partida acabada
+    saveManager.saveRun(this.captureRunState());
+  }
+
+  /** Tempo de voo acumulado, somando sessões anteriores da mesma partida. */
+  elapsedPlayTime() {
+    return (this.time.now - this.startTime) + this.priorPlayTimeMs;
+  }
+
+  /** Restaura uma partida salva sobre a cena já construída. */
+  applyRunState(s) {
+    this.sector = s.sector;
+    this.score = s.score;
+    this.lives = s.lives;
+    this.nextExtraLifeScore = s.nextExtraLifeScore;
+    this.kills = s.kills;
+    this.shotsFired = s.shotsFired;
+    this.shotsHit = s.shotsHit;
+    this.fuelCollected = s.fuelCollected;
+    this.bridgesDestroyed = s.bridgesDestroyed;
+    this.bossesDefeated = s.bossesDefeated;
+    this.objectivesCompleted = s.objectivesCompleted;
+    this.deaths = s.deaths;
+    this.combo.max = s.bestCombo;
+    this.priorPlayTimeMs = s.playTimeMs;
+
+    this.mods = { ...this.mods, ...s.mods };
+    this.upgradeStacks = { ...s.upgradeStacks };
+
+    // Melhorias de tanque/blindagem já estão embutidas nos máximos
+    this.player.maxHp = s.maxHp;
+    this.player.maxFuel = s.maxFuel;
+    this.player.hp = Math.min(s.hp, s.maxHp);
+    this.player.fuel = s.maxFuel; // tanque cheio: o setor recomeça
+    this.player.bombs = s.bombs;
+
+    // Mundo e dificuldade no ponto do setor salvo
+    this.difficulty.setSector(this.sector);
+    this.level.setBiome(biomeForSector(this.sector));
+    this.mission = this.buildMission(this.sector);
+    this.bridgeDistance = this.sectorDistance(this.sector);
+
+    this.hud.announce('MISSÃO RETOMADA', '#2ecc71', 1400);
+    this.hud.announce(`SETOR ${this.sector}`, '#00e5ff', 1200);
+    this.hud.announce(this.level.biome.label.toUpperCase(), '#9fb3c8', 1400);
+    this.hud.announce(this.mission.text, '#9fb3c8', 1600);
+  }
+
+  /** Distância que um setor ocupa (cresce a cada setor). */
+  sectorDistance(sector) {
+    return GAME_CONFIG.bridge.firstSectorDist
+      * Math.pow(GAME_CONFIG.bridge.sectorDistGrowth, Math.max(1, sector) - 1);
+  }
+
   spawnBoss() {
     if (!this._bossInstance) this._bossInstance = new Boss(this);
     const x = this.level.randomXInRiver(80, 70);
@@ -801,9 +942,10 @@ export default class GameScene extends Phaser.Scene {
     this.audio.playSfx('sfx-sector');
 
     // Próxima ponte um pouco mais distante
-    this.bridgeDistance = this.level.distance
-      + GAME_CONFIG.bridge.firstSectorDist
-      * Math.pow(GAME_CONFIG.bridge.sectorDistGrowth, this.sector - 1);
+    this.bridgeDistance = this.level.distance + this.sectorDistance(this.sector);
+
+    // Setor virado é o ponto natural de gravação
+    this.saveRun();
 
     // Pausa e abre a escolha de melhoria (overlay sobre a partida)
     this.time.delayedCall(1000, () => {
@@ -1063,17 +1205,97 @@ export default class GameScene extends Phaser.Scene {
     this.state = 'dying';
     this.skipTutorial();
 
+    this.lives -= 1;
+    this.deaths += 1;
     this.explode(this.player.x, this.player.y, 2);
     this.audio.playSfx('sfx-explosion-big');
     if (!saveManager.data.settings.reduceShake) this.cameras.main.shake(350, 0.02);
 
+    // Enquanto houver aviões, a partida continua da última ponte
+    if (this.lives > 0) {
+      this.hud.announce(
+        this.lives === 1 ? 'ÚLTIMO AVIÃO!' : `AVIÕES: ${this.lives}`,
+        '#ff5252', 1400,
+      );
+      this.time.delayedCall(1600, () => this.respawnAtCheckpoint());
+      return;
+    }
+
     this.time.delayedCall(1500, () => this.finishGame());
   }
 
+  /**
+   * Recomeça o setor atual — o equivalente ao "volta da última ponte"
+   * do original. Progresso permanente (pontuação, setor, melhorias,
+   * bombas) é mantido; o que estava em campo é limpo e a distância
+   * até a próxima ponte volta a ser um setor inteiro.
+   */
+  respawnAtCheckpoint() {
+    if (!this.scene.isActive()) return;
+
+    this.clearBattlefield();
+
+    // Estado volátil da tentativa anterior
+    this.fuelEmptySince = null;
+    this.lowFuelWarned = false;
+    this.audio.stopFuelWarning();
+    this.audio.stopRefueling();
+    this.resetCombo();
+    this.scrollSpeed = GAME_CONFIG.scroll.cruiseSpeed;
+    this.nextFireAt = 0;
+    this.isOverFuelThisFrame = false;
+
+    // Objetivo do setor recomeça junto com o setor
+    this.mission = this.buildMission(this.sector);
+
+    // Trecho calmo e próxima ponte a um setor inteiro de distância
+    this.level.startGracePeriod(GAME_CONFIG.river.graceDist);
+    this.bridgeDistance = this.level.distance + this.sectorDistance(this.sector);
+    this.nextFuelDist = this.level.distance + GAME_CONFIG.fuel.firstDepotMaxDist;
+    // Sem isto, o avião novo já nascia dentro da próxima onda
+    this.spawner.nextSpawnAt = this.time.now + 2500;
+
+    this.player.revive();
+    this.state = 'playing';
+    this.saveRun(); // grava o setor com o avião a menos
+
+    this.hud.announce(`SETOR ${this.sector}`, '#00e5ff', 1200);
+    this.hud.announce(this.mission.text, '#9fb3c8', 1500);
+  }
+
+  /** Remove tudo que estava em campo (inimigos, tiros, itens, ponte, chefe). */
+  clearBattlefield() {
+    for (const enemy of this.enemies) enemy.deactivate();
+    this.enemyProjectiles.getChildren().forEach((p) => p.deactivate());
+    this.playerProjectiles.getChildren().forEach((p) => p.deactivate());
+    this.powerUps.getChildren().forEach((pu) => pu.deactivate());
+
+    if (this.boss) {
+      this.boss.deactivate();
+      this.boss = null;
+      this.hud.hideBossBar();
+    }
+
+    this.bridgeGroup.getChildren().forEach((m) => {
+      if (!m.active) return;
+      this.bridgeGroup.killAndHide(m);
+      m.body.enable = false;
+    });
+    this.bridge = null;
+    this.bridgeCompleted = false;
+
+    this.level.rocks.getChildren().forEach((rock) => {
+      if (!rock.active) return;
+      this.level.rocks.killAndHide(rock);
+      rock.body.enable = false;
+    });
+  }
+
   finishGame() {
-    const playTime = this.time.now - this.startTime;
+    const playTime = this.elapsedPlayTime();
     const finalScore = Math.floor(this.score);
     const isRecord = saveManager.setHighScore(finalScore);
+    saveManager.clearRun(); // a partida acabou: nada a retomar
 
     saveManager.addStats({
       gamesPlayed: 1,
@@ -1100,6 +1322,7 @@ export default class GameScene extends Phaser.Scene {
       shotsHit: this.shotsHit,
       accuracy: this.shotsFired > 0 ? Math.round((this.shotsHit / this.shotsFired) * 100) : 0,
       maxCombo: this.combo.max,
+      deaths: this.deaths,
       bridgesDestroyed: this.bridgesDestroyed,
       bossesDefeated: this.bossesDefeated,
       fuelCollected: Math.floor(this.fuelCollected),

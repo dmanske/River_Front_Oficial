@@ -11,6 +11,7 @@ import { GAME_CONFIG } from '../config.js';
 const TEXTURES = {
   BOAT: 'boat',
   HELI: 'heli',
+  JET: 'jet',
   TURRET: 'turret-base',
   MISSILE: 'missile-launcher',
   WARSHIP: 'warship',
@@ -21,6 +22,7 @@ const TEXTURES = {
 const SCROLL_FACTOR = {
   BOAT: 1,
   HELI: 0.35,
+  JET: 1,        // + diveSpeed próprio: desce muito mais rápido
   TURRET: 1,
   MISSILE: 1,
   WARSHIP: 1,
@@ -78,7 +80,10 @@ export default class Enemy {
     this.active = true;
     this.side = opts.side || 1;
     this.driftDir = Math.random() < 0.5 ? -1 : 1;
-    this.nextFireAt = this.scene.time.now + this.cfg.fireRateMs * Phaser.Math.FloatBetween(0.6, 1.2);
+    // Tipos que não atiram (o caça) não têm fireRateMs
+    this.nextFireAt = this.cfg.fireRateMs
+      ? this.scene.time.now + this.cfg.fireRateMs * Phaser.Math.FloatBetween(0.6, 1.2)
+      : Infinity;
     this.burstLeft = 0;
 
     this.sprite
@@ -101,6 +106,8 @@ export default class Enemy {
       this.rotor.setPosition(x, y).setActive(true).setVisible(true);
     } else if (this.type === 'TURRET') {
       this.barrel.setPosition(x, y).setActive(true).setVisible(true);
+    } else if (this.type === 'JET') {
+      this.sprite.setAngle(0);
     } else if (this.type === 'MISSILE') {
       this.state = 'idle';
       this.telegraphUntil = 0;
@@ -122,6 +129,7 @@ export default class Enemy {
 
     if (this.type === 'BOAT') this.updateBoat(dt, speedMult);
     else if (this.type === 'HELI') this.updateHeli(dt, time, speedMult);
+    else if (this.type === 'JET') this.updateJet(dt, speedMult);
     else if (this.type === 'TURRET') this.updateTurret();
     else if (this.type === 'MISSILE') this.updateMissileLauncher(time);
     else if (this.type === 'WARSHIP') this.updateWarship(dt, time, speedMult);
@@ -155,6 +163,27 @@ export default class Enemy {
     s.x += this.driftDir * this.cfg.driftSpeed * speedMult * dt;
     if (s.x < bounds.left + 26) { s.x = bounds.left + 26; this.driftDir = 1; }
     if (s.x > bounds.right - 26) { s.x = bounds.right - 26; this.driftDir = -1; }
+    this.avoidIsland(bounds, 26);
+  }
+
+  /**
+   * Embarcações não atravessam a ilha: ao encostar nela, são jogadas
+   * de volta para o canal em que estavam e invertem a deriva.
+   */
+  avoidIsland(bounds, halfHull) {
+    if (!bounds.island) return;
+    const s = this.sprite;
+    const minX = bounds.island.left - halfHull;
+    const maxX = bounds.island.right + halfHull;
+    if (s.x <= minX || s.x >= maxX) return; // já está num canal
+
+    if (s.x - minX <= maxX - s.x) {
+      s.x = minX;
+      this.driftDir = -1;
+    } else {
+      s.x = maxX;
+      this.driftDir = 1;
+    }
   }
 
   /** Helicóptero: entra pela lateral, persegue parcialmente, rajadas. */
@@ -185,6 +214,23 @@ export default class Enemy {
       this.burstLeft = this.cfg.burstCount;
       this.nextBurstShotAt = time;
     }
+  }
+
+  /**
+   * Caça: mergulha pela tela bem mais rápido que a rolagem e corrige
+   * o rumo em direção ao jogador. Não atira — o perigo é o impacto.
+   */
+  updateJet(dt, speedMult) {
+    const s = this.sprite;
+    s.y += this.cfg.diveSpeed * speedMult * dt;
+
+    const player = this.scene.player;
+    if (player && player.alive) {
+      const delta = player.x - s.x;
+      s.x += Phaser.Math.Clamp(delta, -1, 1) * this.cfg.trackSpeed * speedMult * dt;
+    }
+    // Inclina levemente para o lado em que está corrigindo
+    s.angle = Phaser.Math.Clamp((s.x - (player ? player.x : s.x)) * -0.25, -20, 20);
   }
 
   /** Torre terrestre: fincada no terreno, só o canhão acompanha o jogador.
@@ -277,6 +323,7 @@ export default class Enemy {
     s.x += this.driftDir * this.cfg.driftSpeed * speedMult * dt;
     if (s.x < bounds.left + 52) { s.x = bounds.left + 52; this.driftDir = 1; }
     if (s.x > bounds.right - 52) { s.x = bounds.right - 52; this.driftDir = -1; }
+    this.avoidIsland(bounds, 52);
 
     if (s.y > 60 && s.y < GAME_CONFIG.height - 160) {
       if (time >= this.nextFireAt) {

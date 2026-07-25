@@ -156,7 +156,20 @@ export default class MenuScene extends Phaser.Scene {
   buildMenu() {
     const cx = GAME_CONFIG.width / 2;
 
-    this.makeButton(cx, 320, 240, 54, 'JOGAR', () => this.startGame(), { primary: true, fontSize: 24 });
+    // ---------- Jogar / retomar ----------
+    // Com partida salva, CONTINUAR é a ação principal e NOVA MISSÃO fica
+    // secundária, para não sobrescrever o progresso por engano.
+    const run = saveManager.run;
+    if (run) {
+      this.makeButton(cx, 296, 260, 50, 'CONTINUAR MISSÃO', () => this.continueRun(), { primary: true, fontSize: 20 });
+      this.add.text(cx, 330, `Setor ${run.sector} • ${run.score.toLocaleString('pt-BR')} pts • ${run.lives} ${run.lives === 1 ? 'avião' : 'aviões'}`, {
+        fontFamily: this.font, fontSize: '12px', color: this.ui.dimText,
+      }).setOrigin(0.5);
+      this.newGameArmed = false;
+      this.newGameBtn = this.makeButton(cx, 364, 200, 40, 'NOVA MISSÃO', () => this.confirmNewGame(), { fontSize: 15 });
+    } else {
+      this.makeButton(cx, 320, 240, 54, 'JOGAR', () => this.startGame(), { primary: true, fontSize: 24 });
+    }
 
     // ---------- Dificuldade ----------
     this.sectionLabel(cx, 392, 'DIFICULDADE');
@@ -182,13 +195,55 @@ export default class MenuScene extends Phaser.Scene {
         { fontSize: 15 });
     });
 
-    this.themeHint = this.add.text(cx, 558, themeManager.current.hint, {
+    this.themeHint = this.add.text(cx, 554, themeManager.current.hint, {
       fontFamily: this.font, fontSize: '12px', color: this.ui.dimText,
     }).setOrigin(0.5);
     this.refreshThemeButtons();
 
-    this.makeButton(cx, 616, 240, 46, 'CONFIGURAÇÕES', () => this.openSettings(), { fontSize: 17 });
-    this.makeButton(cx, 672, 240, 46, 'COMO JOGAR', () => this.openHelp(), { fontSize: 17 });
+    this.buildAircraftPicker(cx);
+
+    this.makeButton(cx, 700, 240, 46, 'CONFIGURAÇÕES', () => this.openSettings(), { fontSize: 17 });
+    this.makeButton(cx, 752, 240, 46, 'COMO JOGAR', () => this.openHelp(), { fontSize: 17 });
+  }
+
+  /**
+   * Escolha de aeronave: setas ‹ › em volta de uma prévia do sprite.
+   * As opções mudam com o tema (cor no retrô, modelo no neon), por isso
+   * um seletor com prévia em vez de uma fileira de botões — funciona com
+   * qualquer quantidade de opções e mostra o que está sendo escolhido.
+   */
+  buildAircraftPicker(cx) {
+    this.sectionLabel(cx, 584, 'AERONAVE');
+
+    this.aircraftPreview = this.add.image(cx, 622, 'player');
+    this.aircraftPreview.setDisplaySize(52, 52);
+
+    this.aircraftName = this.add.text(cx, 658, '', {
+      fontFamily: this.font, fontSize: '14px', fontStyle: 'bold', color: '#ffd54f',
+    }).setOrigin(0.5);
+
+    const options = themeManager.aircraftOptions;
+    if (options.length > 1) {
+      this.makeButton(cx - 92, 622, 44, 44, '‹', () => this.cycleAircraft(-1), { fontSize: 24 });
+      this.makeButton(cx + 92, 622, 44, 44, '›', () => this.cycleAircraft(1), { fontSize: 24 });
+    }
+    this.refreshAircraft();
+  }
+
+  refreshAircraft() {
+    const current = themeManager.aircraft;
+    const options = themeManager.aircraftOptions;
+    const index = options.findIndex((a) => a.id === current.id) + 1;
+    this.aircraftName.setText(
+      options.length > 1 ? `${current.label}  (${index}/${options.length})` : current.label,
+    );
+  }
+
+  /** Troca a aeronave e regenera a arte para a prévia refletir a escolha. */
+  cycleAircraft(step) {
+    const next = themeManager.aircraftAtOffset(step);
+    if (!themeManager.setAircraft(next.id)) return;
+    this.scene.restart({ regenerateArt: true });
   }
 
   sectionLabel(x, y, text) {
@@ -239,6 +294,29 @@ export default class MenuScene extends Phaser.Scene {
 
   startGame() {
     this.scene.start('Game', { difficulty: saveManager.data.difficulty });
+  }
+
+  /** Retoma a partida salva (a GameScene aplica o estado no create). */
+  continueRun() {
+    this.scene.start('Game', { resume: true });
+  }
+
+  /**
+   * Começar de novo apaga a partida salva, então pede confirmação em
+   * duas etapas — o mesmo padrão do "apagar dados".
+   */
+  confirmNewGame() {
+    if (!this.newGameArmed) {
+      this.newGameArmed = true;
+      this.newGameBtn.setLabel('APAGAR PROGRESSO?');
+      this.time.delayedCall(2500, () => {
+        this.newGameArmed = false;
+        if (this.newGameBtn && this.newGameBtn.active) this.newGameBtn.setLabel('NOVA MISSÃO');
+      });
+      return;
+    }
+    saveManager.clearRun();
+    this.startGame();
   }
 
   // ----------------------------------------------------------

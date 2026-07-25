@@ -5,6 +5,10 @@
 
 import { GAME_CONFIG } from '../config.js';
 
+// Formato da partida salva. Ao mudar os campos, incremente: saves de
+// formato diferente são descartados em vez de retomados quebrados.
+const RUN_VERSION = 1;
+
 /** Gera o objeto de save padrão (também usado para "apagar dados"). */
 function defaultData() {
   return {
@@ -20,7 +24,9 @@ function defaultData() {
       reduceShake: false,
       reduceParticles: false,
       autoFire: false,
-      visualTheme: 'retro', // ver src/systems/ThemeManager.js
+      visualTheme: 'retro',      // ver src/systems/ThemeManager.js
+      aircraftRetro: 'yellow',   // escolha de aeronave por tema
+      aircraftNeon: 'interceptor',
     },
     stats: {
       gamesPlayed: 0,
@@ -35,6 +41,9 @@ function defaultData() {
       shotsHit: 0,
       objectivesCompleted: 0,
     },
+    // Partida em andamento, para retomar depois. null = nenhuma.
+    // Sempre gravada no INÍCIO de um setor (ver GameScene.captureRunState).
+    run: null,
   };
 }
 
@@ -51,6 +60,52 @@ function bool(value, fallback) {
 /** Volume no intervalo 0..1, senão fallback. */
 function vol(value, fallback) {
   return num(value, fallback) <= 1 ? num(value, fallback) : fallback;
+}
+
+/**
+ * Valida a partida salva campo por campo. Um save corrompido (ou de uma
+ * versão antiga do jogo) é descartado em vez de quebrar a partida:
+ * retornar null simplesmente esconde o botão CONTINUAR.
+ */
+function validateRun(run) {
+  if (!run || typeof run !== 'object') return null;
+  if (run.version !== RUN_VERSION) return null;
+  if (!Object.prototype.hasOwnProperty.call(GAME_CONFIG.difficulties, run.difficulty)) return null;
+
+  const mods = run.mods && typeof run.mods === 'object' ? run.mods : {};
+  return {
+    version: RUN_VERSION,
+    difficulty: run.difficulty,
+    savedAt: num(run.savedAt, 0),
+    sector: Math.max(1, Math.floor(num(run.sector, 1, 1))),
+    score: Math.max(0, Math.floor(num(run.score, 0))),
+    lives: Phaser.Math.Clamp(Math.floor(num(run.lives, 1, 1)), 1, 99),
+    nextExtraLifeScore: Math.max(0, Math.floor(num(run.nextExtraLifeScore, GAME_CONFIG.player.extraLifeEvery))),
+    hp: Math.max(1, num(run.hp, GAME_CONFIG.player.maxHp, 1)),
+    maxHp: Math.max(1, num(run.maxHp, GAME_CONFIG.player.maxHp, 1)),
+    maxFuel: Math.max(1, num(run.maxFuel, GAME_CONFIG.player.maxFuel, 1)),
+    bombs: Math.max(0, Math.floor(num(run.bombs, 0))),
+    mods: {
+      damageMult: num(mods.damageMult, 1, 0.1),
+      fuelMaxMult: num(mods.fuelMaxMult, 1, 0.1),
+      drainMult: num(mods.drainMult, 1, 0.1),
+      hpBonus: Math.floor(num(mods.hpBonus, 0)),
+      fireRateMult: num(mods.fireRateMult, 1, 0.1),
+      projSpeedMult: num(mods.projSpeedMult, 1, 0.1),
+      luckMult: num(mods.luckMult, 1, 0.1),
+    },
+    upgradeStacks: run.upgradeStacks && typeof run.upgradeStacks === 'object' ? run.upgradeStacks : {},
+    kills: Math.floor(num(run.kills, 0)),
+    shotsFired: Math.floor(num(run.shotsFired, 0)),
+    shotsHit: Math.floor(num(run.shotsHit, 0)),
+    fuelCollected: num(run.fuelCollected, 0),
+    bridgesDestroyed: Math.floor(num(run.bridgesDestroyed, 0)),
+    bossesDefeated: Math.floor(num(run.bossesDefeated, 0)),
+    objectivesCompleted: Math.floor(num(run.objectivesCompleted, 0)),
+    deaths: Math.floor(num(run.deaths, 0)),
+    bestCombo: Math.max(1, Math.floor(num(run.bestCombo, 1, 1))),
+    playTimeMs: num(run.playTimeMs, 0),
+  };
 }
 
 class SaveManager {
@@ -103,8 +158,10 @@ class SaveManager {
         reduceShake: bool(s.reduceShake, d.settings.reduceShake),
         reduceParticles: bool(s.reduceParticles, d.settings.reduceParticles),
         autoFire: bool(s.autoFire, d.settings.autoFire),
-        // Aceita apenas ids conhecidos; a validação fina é do ThemeManager
+        // Aceita apenas strings; a validação fina dos ids é do ThemeManager
         visualTheme: typeof s.visualTheme === 'string' ? s.visualTheme : d.settings.visualTheme,
+        aircraftRetro: typeof s.aircraftRetro === 'string' ? s.aircraftRetro : d.settings.aircraftRetro,
+        aircraftNeon: typeof s.aircraftNeon === 'string' ? s.aircraftNeon : d.settings.aircraftNeon,
       },
       stats: {
         gamesPlayed: Math.floor(num(st.gamesPlayed, 0)),
@@ -119,6 +176,7 @@ class SaveManager {
         shotsHit: Math.floor(num(st.shotsHit, 0)),
         objectivesCompleted: Math.floor(num(st.objectivesCompleted, 0)),
       },
+      run: validateRun(saved.run),
     };
   }
 
@@ -170,6 +228,30 @@ class SaveManager {
 
   setTutorialDone() {
     this.data.tutorialDone = true;
+    this.save();
+  }
+
+  // ---------- Partida em andamento ----------
+
+  /** Existe partida salva para retomar? */
+  get hasRun() {
+    return !!this.data.run;
+  }
+
+  /** A partida salva (ou null). */
+  get run() {
+    return this.data.run;
+  }
+
+  /** Grava a partida em andamento. `state` vem de GameScene.captureRunState. */
+  saveRun(state) {
+    this.data.run = { ...state, version: RUN_VERSION, savedAt: Date.now() };
+    this.save();
+  }
+
+  /** Descarta a partida salva (fim de jogo ou novo início). */
+  clearRun() {
+    this.data.run = null;
     this.save();
   }
 

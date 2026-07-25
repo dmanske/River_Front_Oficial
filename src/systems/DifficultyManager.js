@@ -86,6 +86,11 @@ export default class DifficultyManager {
     return this.sceneTimeMs >= RAMP.heliAfterMs;
   }
 
+  /** Caças entram a partir do setor configurado. */
+  get jetUnlocked() {
+    return this.sector > RAMP.jetAfterSector;
+  }
+
   /** Torres entram a partir do setor configurado. */
   get turretUnlocked() {
     return this.sector > RAMP.turretAfterSector;

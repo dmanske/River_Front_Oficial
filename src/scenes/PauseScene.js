@@ -25,24 +25,30 @@ export default class PauseScene extends Phaser.Scene {
     const H = GAME_CONFIG.height;
 
     this.add.rectangle(W / 2, H / 2, W, H, 0x000000, 0.62);
-    this.add.rectangle(W / 2, H / 2, 360, 430, 0x0a1628, 0.96)
+    this.add.rectangle(W / 2, H / 2, 360, 496, 0x0a1628, 0.96)
       .setStrokeStyle(2, themeManager.ui.accent, 0.7);
 
-    this.add.text(W / 2, H / 2 - 172, 'PAUSADO', {
+    this.add.text(W / 2, H / 2 - 205, 'PAUSADO', {
       fontFamily: themeManager.font, fontSize: '32px', fontStyle: 'bold', color: themeManager.ui.accentText,
     }).setOrigin(0.5);
 
-    textButton(this, W / 2, H / 2 - 92, 'CONTINUAR', () => this.resumeGame());
-    textButton(this, W / 2, H / 2 - 26, 'REINICIAR', () => this.restartGame());
+    textButton(this, W / 2, H / 2 - 125, 'CONTINUAR', () => this.resumeGame());
+    textButton(this, W / 2, H / 2 - 59, 'REINICIAR', () => this.restartGame());
 
-    this.muteButton = textButton(this, W / 2, H / 2 + 40, '', () => this.toggleMute());
+    // Grava o setor atual e volta ao menu, de onde a missão pode ser
+    // retomada depois pelo botão CONTINUAR MISSÃO
+    textButton(this, W / 2, H / 2 + 7, 'SALVAR E SAIR', () => this.saveAndQuit(), {
+      color: 0x2ecc71,
+    });
+
+    this.muteButton = textButton(this, W / 2, H / 2 + 73, '', () => this.toggleMute());
     this.updateMuteLabel();
 
-    textButton(this, W / 2, H / 2 + 106, 'MENU PRINCIPAL', () => this.goToMenu(), {
+    textButton(this, W / 2, H / 2 + 139, 'MENU PRINCIPAL', () => this.goToMenu(), {
       color: 0x9fb3c8,
     });
 
-    this.add.text(W / 2, H / 2 + 168, 'ESC ou P para continuar', {
+    this.add.text(W / 2, H / 2 + 201, 'ESC ou P para continuar', {
       fontFamily: themeManager.font, fontSize: '13px', color: '#9fb3c8',
     }).setOrigin(0.5);
 
@@ -68,6 +74,18 @@ export default class PauseScene extends Phaser.Scene {
   restartGame() {
     this.scene.stop('Game'); // encerra a partida pausada
     this.scene.start('Game', { difficulty: this.difficulty }); // fecha esta cena e recria a partida
+  }
+
+  /**
+   * Grava a partida e volta ao menu. A GameScene só monta o estado; as
+   * trocas de cena ficam aqui, porque a partida está pausada e não deve
+   * ser ela a orquestrar a transição.
+   */
+  saveAndQuit() {
+    const game = this.scene.get('Game');
+    if (game && typeof game.saveRun === 'function') game.saveRun();
+    this.scene.stop('Game');
+    this.scene.start('Menu');
   }
 
   goToMenu() {

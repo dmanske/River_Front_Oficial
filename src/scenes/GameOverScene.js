@@ -56,6 +56,7 @@ export default class GameOverScene extends Phaser.Scene {
       ['OBJETIVOS CUMPRIDOS', `${s.objectivesCompleted || 0}`],
       ['DISTÂNCIA', `${((s.distance || 0) / 1000).toFixed(1)} km`],
       ['SETOR ALCANÇADO', `${s.sector || 1}`],
+      ['AVIÕES PERDIDOS', `${s.deaths || 0}`],
       ['INIMIGOS DESTRUÍDOS', `${s.kills || 0}`],
       ['PONTES DESTRUÍDAS', `${s.bridgesDestroyed || 0}`],
       ['CHEFES DERROTADOS', `${s.bossesDefeated || 0}`],
@@ -66,8 +67,10 @@ export default class GameOverScene extends Phaser.Scene {
       ['TEMPO DE VOO', this.formatTime(s.timeMs || 0)],
     ];
 
+    // Espaçamento de 35px: com 13 linhas, a última fica em 712 e não
+    // encosta no botão de JOGAR NOVAMENTE (que começa em 734)
     rows.forEach(([label, value, color], i) => {
-      const y = 292 + i * 38;
+      const y = 292 + i * 35;
       this.add.text(W / 2 - 190, y, label, {
         fontFamily: themeManager.font, fontSize: '13px', color: '#9fb3c8',
       }).setOrigin(0, 0.5);

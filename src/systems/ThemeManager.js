@@ -17,6 +17,7 @@
 // ============================================================
 
 import saveManager from './SaveManager.js';
+import { AIRCRAFT } from '../config.js';
 
 export const THEMES = {
   retro: {
@@ -61,7 +62,7 @@ export const DEFAULT_THEME = 'retro';
 
 /** Chaves de textura geradas pela TextureFactory (limpas ao trocar de tema). */
 export const THEMED_TEXTURE_KEYS = [
-  'player', 'shadow', 'boat', 'heli', 'heli-rotor',
+  'player', 'shadow', 'boat', 'heli', 'heli-rotor', 'jet',
   'turret-base', 'turret-barrel', 'missile-launcher', 'telegraph-line',
   'warship', 'boss-hull', 'boss-core',
   'proj-player', 'proj-enemy', 'proj-missile',
@@ -111,6 +112,43 @@ class ThemeManager {
   nextId() {
     const ids = Object.keys(THEMES);
     return ids[(ids.indexOf(this.id) + 1) % ids.length];
+  }
+
+  // ----------------------------------------------------------
+  // Aeronave — a escolha é POR TEMA (cor no retrô, modelo no neon),
+  // então trocar de estilo não descarta a preferência do outro.
+  // ----------------------------------------------------------
+
+  /** Lista de aeronaves disponíveis no tema ativo. */
+  get aircraftOptions() {
+    return AIRCRAFT[this.id] || [];
+  }
+
+  /** Chave de settings onde a escolha deste tema é guardada. */
+  get aircraftSettingKey() {
+    return this.isRetro ? 'aircraftRetro' : 'aircraftNeon';
+  }
+
+  /** Aeronave selecionada no tema ativo (sempre um item válido). */
+  get aircraft() {
+    const options = this.aircraftOptions;
+    const saved = saveManager.data.settings[this.aircraftSettingKey];
+    return options.find((a) => a.id === saved) || options[0];
+  }
+
+  /** Persiste a aeronave escolhida. Retorna true se mudou de verdade. */
+  setAircraft(id) {
+    const options = this.aircraftOptions;
+    if (!options.some((a) => a.id === id) || id === this.aircraft.id) return false;
+    saveManager.setSetting(this.aircraftSettingKey, id);
+    return true;
+  }
+
+  /** Aeronave `step` posições adiante na lista (para as setas ‹ ›). */
+  aircraftAtOffset(step) {
+    const options = this.aircraftOptions;
+    const i = options.findIndex((a) => a.id === this.aircraft.id);
+    return options[(i + step + options.length) % options.length];
   }
 
   /**

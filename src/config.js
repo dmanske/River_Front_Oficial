@@ -29,6 +29,12 @@ export const GAME_CONFIG = {
     maxHp: 100,
     maxFuel: 100,
     startBombs: 1,
+    // Vidas, como no River Raid original: 3 aviões e uma vida extra
+    // a cada 10.000 pontos. Ao perder um avião você recomeça da
+    // última ponte derrubada (ver GameScene.respawnAtCheckpoint).
+    startLives: 3,
+    extraLifeEvery: 10000,
+    respawnInvulnerableMs: 2500,
     invulnerableMs: 1500,       // piscada de invulnerabilidade pós-dano
     lateralMaxSpeed: 250,       // px/s (controle fino: atravessa o canal em ~1,5s)
     lateralAccel: 1500,         // px/s² (chega à velocidade máxima em ~0,17s)
@@ -92,10 +98,12 @@ export const GAME_CONFIG = {
     refuelTankPerSecSlow: 1.6,
     refuelTankPerSecFast: 0.55,
     depotBody: { w: 30, h: 50 }, // hitbox alta: dá tempo de sobrevoo
-    // Como no original, o depósito PODE ser destruído a tiros por
-    // pontos — mas exige fogo deliberado (~6 tiros). Com 1 tiro só,
-    // um disparo perdido custava o reabastecimento inteiro, e o alvo
-    // é alto justamente para facilitar o sobrevoo.
+    // O depósito pode ser destruído a tiros por 80 pontos, mas a
+    // resistência depende de onde você atira:
+    //   • EM CIMA dele (sobrevoando): 1 tiro basta. É o risco do
+    //     reabastecimento — quem não solta o dedo do tiro perde o tanque.
+    //   • DE LONGE: exige fogo deliberado (~6 tiros), então um disparo
+    //     perdido no meio de uma onda não te custa o combustível.
     depotHp: 60,
     depotScore: 80,
   },
@@ -259,6 +267,19 @@ export const GAME_CONFIG = {
       dropChance: 0.25,
       bodySize: { w: 44, h: 40 },
     },
+    // Caça inimigo, como os jatos das seções avançadas do original:
+    // desce MUITO mais rápido que a rolagem, não atira e persegue de
+    // leve o x do jogador. A ameaça é a colisão — obriga a desviar em
+    // vez de trocar tiro, o que nenhum outro inimigo exige.
+    JET: {
+      hp: 20,
+      score: 100,               // mesma pontuação do jato original
+      contactDamage: 40,
+      diveSpeed: 300,           // px/s ADICIONAIS à rolagem do mundo
+      trackSpeed: 90,           // correção lateral rumo ao jogador
+      dropChance: 0.22,
+      bodySize: { w: 32, h: 32 },
+    },
     // Navio blindado: casco enorme, vida altíssima (~15× o BOAT),
     // duas torres com cadências independentes. No máximo 1 ativo.
     WARSHIP: {
@@ -306,6 +327,17 @@ export const GAME_CONFIG = {
     decorationChance: 0.8,
     graceDist: 4000,            // ~20 s de canal largo e calmo no início
     sectorGraceDist: 1800,      // trecho calmo ao entrar em cada novo setor
+
+    // Ilhas — o rio se divide em DOIS canais e o jogador escolhe um
+    // lado, como no River Raid original. Só nascem onde o rio é largo
+    // o bastante para os dois canais continuarem navegáveis.
+    islandChance: 0.16,          // por segmento gerado, fora da graça
+    islandMinRiverWidth: 300,    // rio precisa ter ao menos isto
+    islandMinChannel: 82,        // largura mínima garantida de CADA canal
+    islandMinWidth: 60,          // ilha menor que isto não vale a pena
+    islandMaxWidth: 150,
+    islandMinSegments: 6,        // comprimento da ilha (em segmentos de 120px)
+    islandMaxSegments: 10,
   },
 
   // Power-ups
@@ -373,6 +405,7 @@ export const GAME_CONFIG = {
     extraSpawnChancePerSector: 0.06,
     maxExtraSpawnChance: 0.55,
     heliAfterMs: 30000,            // helicópteros entram após 30 s
+    jetAfterSector: 2,             // caças entram a partir do setor 3
     turretAfterSector: 1,          // torres entram a partir do setor 2
     missileAfterSector: 1,         // lançadores de míssil a partir do setor 2
     warshipAfterSector: 1,         // navio blindado a partir do setor 2
@@ -452,6 +485,30 @@ export const BIOMES = {
     bank: 0x2a3040, bankDark: 0x1c2230, bankEdge: 0x3e4a66, rockTint: 0x9098b0,
     decorations: ['deco-building', 'deco-antenna'],
   },
+};
+
+// ============================================================
+// Aeronaves selecionáveis, por estilo visual.
+//
+// No retrô a escolha é de COR: o sprite original do Atari é de 1 bit
+// com transparência, então recolorir a silhueta preserva o desenho
+// exatamente (ver TextureFactory.recolorSilhouette).
+//
+// No neon a escolha é de MODELO: cada id tem um desenho próprio em
+// neonArt.js. A diferença é puramente visual — nenhum modelo tem
+// vantagem de gameplay, para não precisar rebalancear nada.
+// ============================================================
+export const AIRCRAFT = {
+  retro: [
+    { id: 'yellow', label: 'Amarelo', color: '#e8e84a' }, // cor original
+    { id: 'black', label: 'Preto', color: '#242424' },
+  ],
+  neon: [
+    { id: 'interceptor', label: 'Interceptor' },
+    { id: 'delta', label: 'Delta' },
+    { id: 'lance', label: 'Lança' },
+    { id: 'twin', label: 'Bimotor' },
+  ],
 };
 
 /** Ordem de visita dos biomas por setor (cicla ao chegar no fim). */

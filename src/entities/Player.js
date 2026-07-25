@@ -145,14 +145,14 @@ export default class Player {
     this.die();
   }
 
-  startBlink() {
+  startBlink(durationMs = this.cfg.invulnerableMs) {
     this.stopBlink();
     this.blinkTween = this.scene.tweens.add({
       targets: this.sprite,
       alpha: { from: 1, to: 0.25 },
       duration: 110,
       yoyo: true,
-      repeat: Math.ceil(this.cfg.invulnerableMs / 220),
+      repeat: Math.ceil(durationMs / 220),
       onComplete: () => this.sprite.setAlpha(1),
     });
   }
@@ -174,6 +174,37 @@ export default class Player {
     this.shadow.setVisible(false);
     this.trail.stop();
     // A explosão e o fim de jogo são tratados pela GameScene.
+  }
+
+  /**
+   * Coloca um avião novo em voo, no centro do canal e com os tanques
+   * cheios. Usado pelo checkpoint quando ainda há vidas — as
+   * melhorias da partida (maxHp/maxFuel/bombas) são preservadas.
+   */
+  revive() {
+    this.alive = true;
+    this.hp = this.maxHp;
+    this.fuel = this.maxFuel;
+    this.vx = 0;
+    this.doubleShotUntil = 0;
+    this.stopBlink();
+
+    const x = GAME_CONFIG.width / 2;
+    this.sprite
+      .setPosition(x, this.cfg.y)
+      .setVisible(true)
+      .setAlpha(1)
+      .setAngle(0)
+      .setScale(this.baseScale); // desfaz o recuo do tiro
+    this.sprite.body.enable = true;
+    this.sprite.body.reset(x, this.cfg.y);
+
+    this.shadow.setPosition(x + 7, this.cfg.y + 18).setVisible(true);
+    this.trail.start();
+
+    // Piscada de invulnerabilidade para dar tempo de se situar
+    this.invulnerableUntil = this.scene.time.now + this.cfg.respawnInvulnerableMs;
+    this.startBlink(this.cfg.respawnInvulnerableMs);
   }
 
   // ----------------------------------------------------------

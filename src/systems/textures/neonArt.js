@@ -11,6 +11,8 @@
 // Produz exatamente as mesmas chaves que retroArt.js.
 // ============================================================
 
+import themeManager from '../ThemeManager.js';
+
 const CYAN = 0x00e5ff;
 const RED = 0xff5252;
 const ORANGE = 0xff8a5c;
@@ -33,9 +35,13 @@ export default function buildNeonArt(f) {
 // ------------------------------------------------------------
 // Aeronaves e embarcações
 // ------------------------------------------------------------
-function buildAircraft(f) {
-  // Caça do jogador (48×48, apontando para cima)
-  f.make('player', 48, 48, (g) => {
+// Modelos de aeronave do tema neon (ver AIRCRAFT.neon em config.js).
+// Todos 48×48, apontando para cima, com a mesma assinatura: fuselagem
+// clara, contorno ciano e motores laranja. A diferença é só de silhueta —
+// nenhum modelo tem vantagem de gameplay.
+const PLAYER_MODELS = {
+  // Caça de asas varridas — o modelo original do jogo
+  interceptor: (g) => {
     g.fillStyle(0x3a5a78, 1);
     g.fillTriangle(20, 16, 3, 37, 21, 31);   // asa esquerda
     g.fillTriangle(28, 16, 45, 37, 27, 31);  // asa direita
@@ -55,7 +61,87 @@ function buildAircraft(f) {
     g.fillStyle(0xffa040, 1);                // motores
     g.fillCircle(20, 42, 2.5);
     g.fillCircle(28, 42, 2.5);
-  });
+  },
+
+  // Asa delta única, silhueta larga e baixa
+  delta: (g) => {
+    g.fillStyle(0x2e4a64, 1);
+    g.fillTriangle(24, 3, 2, 44, 46, 44);    // asa cheia
+    g.fillStyle(0x3a5a78, 1);
+    g.fillTriangle(24, 9, 9, 42, 39, 42);
+    g.fillStyle(0xbfd7ea, 1);                // espinha central
+    g.fillTriangle(24, 4, 29, 42, 19, 42);
+    g.lineStyle(1.5, CYAN, 0.9);
+    g.strokeTriangle(24, 3, 2, 44, 46, 44);
+    g.lineStyle(1, CYAN, 0.5);               // nervuras da asa
+    g.lineBetween(24, 12, 8, 43);
+    g.lineBetween(24, 12, 40, 43);
+    g.fillStyle(CYAN, 0.95);                 // canopy
+    g.fillEllipse(24, 17, 7, 11);
+    g.fillStyle(WHITE, 0.7);
+    g.fillEllipse(23, 14, 3, 4);
+    g.fillStyle(0xffa040, 1);                // três motores
+    g.fillCircle(24, 43, 2.6);
+    g.fillCircle(16, 43, 2);
+    g.fillCircle(32, 43, 2);
+  },
+
+  // Interceptador fino de asas avançadas (forward-swept)
+  lance: (g) => {
+    g.fillStyle(0x3a5a78, 1);
+    g.fillTriangle(21, 34, 4, 20, 22, 26);   // asa esquerda, para frente
+    g.fillTriangle(27, 34, 44, 20, 26, 26);  // asa direita
+    g.fillStyle(0x2e4a64, 1);
+    g.fillTriangle(20, 38, 13, 46, 22, 43);  // estabilizadores
+    g.fillTriangle(28, 38, 35, 46, 26, 43);
+    g.fillStyle(0xbfd7ea, 1);                // fuselagem agulha
+    g.fillTriangle(24, 1, 28, 34, 24, 45);
+    g.fillTriangle(24, 1, 20, 34, 24, 45);
+    g.lineStyle(1.5, CYAN, 0.9);
+    g.strokeTriangle(24, 1, 28, 34, 24, 45);
+    g.strokeTriangle(24, 1, 20, 34, 24, 45);
+    g.fillStyle(CYAN, 0.95);                 // canopy alongado
+    g.fillEllipse(24, 15, 6, 15);
+    g.fillStyle(WHITE, 0.7);
+    g.fillEllipse(23, 11, 2.5, 6);
+    g.fillStyle(0xffa040, 1);                // motor único
+    g.fillCircle(24, 44, 3.2);
+  },
+
+  // Bimotor de fuselagem dupla, com cabine central suspensa
+  twin: (g) => {
+    g.fillStyle(0x2e4a64, 1);                // asa central
+    g.fillRoundedRect(8, 26, 32, 8, 3);
+    g.fillStyle(0x3a5a78, 1);                // canard dianteiro
+    g.fillRoundedRect(13, 14, 22, 5, 2);
+    g.fillStyle(0xbfd7ea, 1);                // duas fuselagens
+    g.fillTriangle(13, 6, 17, 30, 13, 45);
+    g.fillTriangle(13, 6, 9, 30, 13, 45);
+    g.fillTriangle(35, 6, 39, 30, 35, 45);
+    g.fillTriangle(35, 6, 31, 30, 35, 45);
+    g.lineStyle(1.5, CYAN, 0.9);
+    g.strokeTriangle(13, 6, 17, 30, 13, 45);
+    g.strokeTriangle(13, 6, 9, 30, 13, 45);
+    g.strokeTriangle(35, 6, 39, 30, 35, 45);
+    g.strokeTriangle(35, 6, 31, 30, 35, 45);
+    g.fillStyle(0x8fa8c0, 1);                // cápsula da cabine
+    g.fillRoundedRect(19, 16, 10, 18, 5);
+    g.lineStyle(1.5, CYAN, 0.9);
+    g.strokeRoundedRect(19, 16, 10, 18, 5);
+    g.fillStyle(CYAN, 0.95);                 // canopy
+    g.fillEllipse(24, 22, 6, 9);
+    g.fillStyle(WHITE, 0.7);
+    g.fillEllipse(23, 20, 2.5, 4);
+    g.fillStyle(0xffa040, 1);                // motor em cada fuselagem
+    g.fillCircle(13, 44, 2.6);
+    g.fillCircle(35, 44, 2.6);
+  },
+};
+
+function buildAircraft(f) {
+  // Modelo escolhido pelo jogador (ver AIRCRAFT.neon)
+  const model = PLAYER_MODELS[themeManager.aircraft.id] || PLAYER_MODELS.interceptor;
+  f.make('player', 48, 48, model);
 
   f.make('shadow', 48, 20, (g) => {
     g.fillStyle(0x000000, 0.3);
@@ -101,6 +187,31 @@ function buildAircraft(f) {
     g.lineBetween(4, 36, 33, 36);
     g.fillStyle(0x2a2018, 1);
     g.fillRect(17, 7, 4, 6);
+  });
+
+  // Caça inimigo (40×40) apontando para BAIXO: mergulha na direção do
+  // jogador. Contorno vermelho para ler como ameaça, ao contrário do
+  // ciano que marca tudo que é do jogador.
+  f.make('jet', 40, 40, (g) => {
+    g.fillStyle(0x6b7280, 1);                     // asas varridas
+    g.fillTriangle(20, 24, 2, 6, 19, 14);
+    g.fillTriangle(20, 24, 38, 6, 21, 14);
+    g.fillStyle(0x565d68, 1);                     // estabilizadores
+    g.fillTriangle(21, 6, 29, 0, 19, 3);
+    g.fillTriangle(19, 6, 11, 0, 21, 3);
+    g.fillStyle(0xc7cdd6, 1);                     // fuselagem
+    g.fillTriangle(20, 38, 26, 10, 20, 2);
+    g.fillTriangle(20, 38, 14, 10, 20, 2);
+    g.lineStyle(1.5, RED, 0.9);                   // contorno de ameaça
+    g.strokeTriangle(20, 38, 26, 10, 20, 2);
+    g.strokeTriangle(20, 38, 14, 10, 20, 2);
+    g.fillStyle(RED, 0.95);                       // canopy
+    g.fillEllipse(20, 22, 7, 11);
+    g.fillStyle(WHITE, 0.65);
+    g.fillEllipse(20, 25, 3, 5);
+    g.fillStyle(0xffa040, 1);                     // motores (na traseira, topo)
+    g.fillCircle(17, 4, 2.4);
+    g.fillCircle(23, 4, 2.4);
   });
 
   f.make('heli-rotor', 60, 10, (g) => {

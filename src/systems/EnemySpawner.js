@@ -8,6 +8,9 @@ import { GAME_CONFIG } from '../config.js';
 
 const MAX_ACTIVE = 10;
 
+// Canal mínimo para o casco do navio blindado (84px) manobrar
+const WARSHIP_MIN_CHANNEL = 200;
+
 export default class EnemySpawner {
   constructor(scene) {
     this.scene = scene;
@@ -33,9 +36,11 @@ export default class EnemySpawner {
   spawnWave() {
     const scene = this.scene;
 
-    // Navio blindado: raro, a partir do setor 2, no máximo 1 ativo
+    // Navio blindado: raro, a partir do setor 2, no máximo 1 ativo e
+    // só onde o canal comporta o casco (bifurcações são estreitas)
     if (scene.difficulty.warshipUnlocked
-      && Math.random() < scene.difficulty.getWarshipChance()) {
+      && Math.random() < scene.difficulty.getWarshipChance()
+      && scene.level.hasChannelWide(-90, WARSHIP_MIN_CHANNEL)) {
       const hasWarship = scene.enemies.some((e) => e.active && e.type === 'WARSHIP');
       if (!hasWarship) {
         scene.spawnEnemy('WARSHIP', scene.level.randomXInRiver(-90, 90), -90);
@@ -46,6 +51,7 @@ export default class EnemySpawner {
     // Pesos: barco é a base; míssil entra com peso baixo (raro)
     const types = ['BOAT', 'BOAT', 'BOAT'];
     if (scene.difficulty.heliUnlocked) types.push('HELI', 'HELI');
+    if (scene.difficulty.jetUnlocked) types.push('JET');
     if (scene.difficulty.turretUnlocked) types.push('TURRET');
     if (scene.difficulty.missileUnlocked) types.push('MISSILE');
 
@@ -73,6 +79,16 @@ export default class EnemySpawner {
       const side = Math.random() < 0.5 ? -1 : 1;
       const x = side < 0 ? -50 : GAME_CONFIG.width + 50;
       scene.spawnEnemy('HELI', x, Phaser.Math.Between(120, 320), { side });
+    } else if (type === 'JET') {
+      // Entra pelo topo e corrige o rumo sozinho (ver Enemy.updateJet).
+      // O aviso ao jogador é a distância: ~2 s para sair da linha.
+      const y = -50 + yOffset;
+      const x = scene.level.randomXInRiver(y, 40);
+      scene.spawnEnemy('JET', x, y);
+      // Caças costumam vir em dupla, escalonados na vertical
+      if (Math.random() < 0.35) {
+        scene.spawnEnemy('JET', scene.level.randomXInRiver(y - 130, 40), y - 130);
+      }
     } else if (type === 'TURRET') {
       const side = Math.random() < 0.5 ? -1 : 1;
       const y = -40 + yOffset;

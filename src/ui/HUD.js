@@ -15,6 +15,9 @@ import themeManager from '../systems/ThemeManager.js';
 
 const C = GAME_CONFIG.colors;
 
+// Quantos aviões cabem como ícone antes de virar "+N"
+const MAX_LIFE_ICONS = 5;
+
 export default class HUD {
   constructor(scene) {
     this.scene = scene;
@@ -23,16 +26,31 @@ export default class HUD {
     this.barRadius = themeManager.current.roundedUi ? 3 : 0;
     this.container = scene.add.container(0, 0).setDepth(100).setScrollFactor(0);
 
-    // ---------- Coluna esquerda: vida, arma, bombas ----------
+    // ---------- Coluna esquerda: vida, arma, aviões, bombas ----------
     this.hpLabel = this.makeText(16, 10, '', 11, '#9fb3c8', 0, 0);
     this.weaponText = this.makeText(16, 40, 'METRALHADORA', 12, '#9fb3c8', 0, 0);
-    this.bombIcon = scene.add.image(24, 68, 'bomb-icon').setScrollFactor(0);
-    this.bombText = this.makeText(40, 60, '×1', 14, '#ffffff', 0, 0);
+
+    // Aviões restantes: miniaturas do próprio sprite do jogador,
+    // como no painel do River Raid original.
+    this.livesIcons = [];
+    for (let i = 0; i < MAX_LIFE_ICONS; i++) {
+      // setDisplaySize (e não setScale) porque o sprite do jogador tem
+      // tamanhos diferentes nos dois temas — o ícone fica igual nos dois
+      const icon = scene.add.image(24 + i * 18, 66, 'player')
+        .setScrollFactor(0).setVisible(false);
+      icon.setDisplaySize(16, 16);
+      this.livesIcons.push(icon);
+    }
+    // Acima de MAX_LIFE_ICONS mostra "+N" em vez de encher a tela
+    this.livesOverflow = this.makeText(24 + MAX_LIFE_ICONS * 18, 59, '', 12, '#ffd54f', 0, 0);
+
+    this.bombIcon = scene.add.image(24, 96, 'bomb-icon').setScrollFactor(0);
+    this.bombText = this.makeText(40, 88, '×1', 14, '#ffffff', 0, 0);
 
     // Barra de tempo do disparo duplo (abaixo das bombas)
-    this.powerBarBg = scene.add.rectangle(16, 88, 120, 6, 0x000000, 0.5)
+    this.powerBarBg = scene.add.rectangle(16, 116, 120, 6, 0x000000, 0.5)
       .setOrigin(0, 0.5).setVisible(false);
-    this.powerBarFill = scene.add.rectangle(16, 88, 120, 6, C.yellow, 1)
+    this.powerBarFill = scene.add.rectangle(16, 116, 120, 6, C.yellow, 1)
       .setOrigin(0, 0.5).setVisible(false);
 
     // ---------- Coluna direita: pontuação e setor ----------
@@ -83,6 +101,7 @@ export default class HUD {
     this.container.add([
       this.retroFuelBg, this.retroFuelLabelE, this.retroFuelLabelTitle, this.retroFuelLabelF,
       this.scoreText, this.sectorText, this.biomeText, this.weaponText, this.hpLabel,
+      ...this.livesIcons, this.livesOverflow,
       this.bombIcon, this.bombText, this.lowFuelText, this.announceText,
       this.comboText, this.missionText,
       this.bossNameText, this.bossBarBg, this.bossBarFill,
@@ -126,6 +145,7 @@ export default class HUD {
     this.sectorText.setText(`SETOR ${state.sector}`);
     this.bombText.setText(`×${state.bombs}`);
     if (state.biome !== undefined) this.biomeText.setText(state.biome);
+    if (state.lives !== undefined) this.setLives(state.lives);
 
     // Arma atual + tempo restante do disparo duplo
     if (state.doubleShotFraction > 0) {
@@ -164,6 +184,17 @@ export default class HUD {
     if (fraction > 0.5) return C.green;
     if (fraction > 0.25) return C.yellow;
     return C.red;
+  }
+
+  /**
+   * Aviões restantes (o em voo NÃO é contado como reserva).
+   * Acima de MAX_LIFE_ICONS o excedente vira "+N".
+   */
+  setLives(lives) {
+    const spare = Math.max(0, lives - 1);
+    const shown = Math.min(spare, MAX_LIFE_ICONS);
+    this.livesIcons.forEach((icon, i) => icon.setVisible(i < shown));
+    this.livesOverflow.setText(spare > MAX_LIFE_ICONS ? `+${spare - MAX_LIFE_ICONS}` : '');
   }
 
   // ----------------------------------------------------------

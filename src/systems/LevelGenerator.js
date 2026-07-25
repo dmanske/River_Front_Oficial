@@ -20,6 +20,8 @@ export default class LevelGenerator {
     // Fim do trecho calmo atual: canal largo e sem rochas. Vale no
     // início da partida e no início de cada setor (startGracePeriod).
     this.graceUntil = CFG.graceDist;
+    // Ilha em construção (bifurcação do rio). null = canal único.
+    this.island = null;
 
     // Pool de rochas (obstáculos físicos dentro do rio)
     this.rocks = scene.physics.add.group({ maxSize: 12 });
@@ -68,7 +70,10 @@ export default class LevelGenerator {
   driftValues(fromCenter, fromWidth, gentle = false) {
     const factor = gentle ? 0.3 : 1;
     let width = fromWidth + Phaser.Math.Between(-CFG.widthDrift, CFG.widthDrift) * factor;
-    width = Phaser.Math.Clamp(width, CFG.minWidth, CFG.maxWidth);
+    // Com ilha em campo o rio não pode estreitar: os dois canais
+    // precisam continuar navegáveis
+    const minWidth = this.island ? CFG.islandMinRiverWidth : CFG.minWidth;
+    width = Phaser.Math.Clamp(width, minWidth, CFG.maxWidth);
 
     let center = fromCenter + Phaser.Math.Between(-CFG.centerDrift, CFG.centerDrift) * factor;
     // Garante que o rio caiba na tela com uma margem mínima de terra
@@ -77,6 +82,46 @@ export default class LevelGenerator {
     center = Phaser.Math.Clamp(center, minC, maxC);
 
     return { center, width };
+  }
+
+  /**
+   * Geometria da ilha no topo do próximo segmento.
+   * A ilha nasce com largura 0, engorda até o meio e afina de novo
+   * (forma de lente), então o rio se abre em dois canais e fecha
+   * suavemente. Retorna width 0 quando não há ilha.
+   */
+  nextIslandValues(riverCenter, riverWidth) {
+    // Ilha ativa: avança um passo no perfil de largura
+    if (this.island) {
+      this.island.index += 1;
+      if (this.island.index >= this.island.total) {
+        this.island = null;
+        return { center: riverCenter, width: 0 };
+      }
+      const t = this.island.index / (this.island.total - 1); // 0 → 1
+      // sen²: pontas bem mais suaves que um seno puro (que abria a
+      // ilha em ~48° no primeiro segmento) e miolo mais cheio
+      const shape = Math.sin(Math.PI * t) ** 2;              // 0 → 1 → 0
+      return { center: riverCenter, width: this.island.maxWidth * shape };
+    }
+
+    // Sem ilha: avalia se vale abrir uma nova
+    if (this.inGrace) return { center: riverCenter, width: 0 };
+    // Durante a luta de chefe o canal fica livre
+    if (this.scene.boss && this.scene.boss.active) return { center: riverCenter, width: 0 };
+    if (riverWidth < CFG.islandMinRiverWidth) return { center: riverCenter, width: 0 };
+    if (Math.random() >= CFG.islandChance) return { center: riverCenter, width: 0 };
+
+    // A ilha só pode ocupar o que sobra depois de garantir os dois canais
+    const maxWidth = Math.min(CFG.islandMaxWidth, riverWidth - 2 * CFG.islandMinChannel);
+    if (maxWidth < CFG.islandMinWidth) return { center: riverCenter, width: 0 };
+
+    this.island = {
+      index: 0,
+      total: Phaser.Math.Between(CFG.islandMinSegments, CFG.islandMaxSegments),
+      maxWidth,
+    };
+    return { center: riverCenter, width: 0 }; // ponta de montante da ilha
   }
 
   createSegment(y, centerTop, widthTop, centerBottom, widthBottom) {
@@ -99,6 +144,9 @@ export default class LevelGenerator {
     const seg = {
       y, graphics, waterFx, decorations,
       centerTop, widthTop, centerBottom, widthBottom,
+      // Ilha central: width 0 nas duas pontas = canal único
+      islandCenterTop: centerTop, islandWidthTop: 0,
+      islandCenterBottom: centerBottom, islandWidthBottom: 0,
       streakSeeds: [Math.random(), Math.random(), Math.random()],
       biome: this.biome,
     };
@@ -172,6 +220,39 @@ export default class LevelGenerator {
     g.lineStyle(3, b.bankEdge, 0.85);
     g.lineBetween(lt, 0, lb, H + 1);
     g.lineBetween(rt, 0, rb, H + 1);
+
+    this.drawIsland(seg, g, H, b);
+  }
+
+  /** Massa de terra central que divide o rio em dois canais. */
+  drawIsland(seg, g, H, b) {
+    if (seg.islandWidthTop <= 0 && seg.islandWidthBottom <= 0) return;
+
+    const ilt = seg.islandCenterTop - seg.islandWidthTop / 2;
+    const irt = seg.islandCenterTop + seg.islandWidthTop / 2;
+    const ilb = seg.islandCenterBottom - seg.islandWidthBottom / 2;
+    const irb = seg.islandCenterBottom + seg.islandWidthBottom / 2;
+
+    // Corpo de terra
+    g.fillStyle(b.bank, 1);
+    g.fillPoints([
+      { x: ilt, y: 0 }, { x: irt, y: 0 },
+      { x: irb, y: H + 1 }, { x: ilb, y: H + 1 },
+    ], true);
+
+    // Miolo mais escuro, para não ficar um borrão chapado
+    const insetT = seg.islandWidthTop * 0.3;
+    const insetB = seg.islandWidthBottom * 0.3;
+    g.fillStyle(b.bankDark, 0.5);
+    g.fillPoints([
+      { x: ilt + insetT, y: 0 }, { x: irt - insetT, y: 0 },
+      { x: irb - insetB, y: H + 1 }, { x: ilb + insetB, y: H + 1 },
+    ], true);
+
+    // Borda viva nas duas margens da ilha
+    g.lineStyle(3, b.bankEdge, 0.85);
+    g.lineBetween(ilt, 0, ilb, H + 1);
+    g.lineBetween(irt, 0, irb, H + 1);
   }
 
   /**
@@ -261,6 +342,15 @@ export default class LevelGenerator {
         seg.widthBottom = top.widthTop;
         seg.centerTop = drift.center;
         seg.widthTop = drift.width;
+
+        // A ilha se encadeia igual ao canal: a base do novo segmento
+        // é o topo do que estava mais acima, garantindo continuidade
+        seg.islandCenterBottom = top.islandCenterTop;
+        seg.islandWidthBottom = top.islandWidthTop;
+        const isle = this.nextIslandValues(drift.center, drift.width);
+        seg.islandCenterTop = isle.center;
+        seg.islandWidthTop = isle.width;
+
         seg.y = top.y - segH;
         seg.graphics.y = seg.y;
         this.drawSegment(seg);
@@ -356,16 +446,69 @@ export default class LevelGenerator {
     const t = Phaser.Math.Clamp((y - seg.y) / CFG.segmentHeight, 0, 1);
     const center = Phaser.Math.Linear(seg.centerTop, seg.centerBottom, t);
     const width = Phaser.Math.Linear(seg.widthTop, seg.widthBottom, t);
-    return { left: center - width / 2, right: center + width / 2, center, width };
+
+    // Ilha: quando presente, o trecho entre island.left e island.right
+    // é TERRA, e o rio ali são dois canais separados.
+    const islandWidth = Phaser.Math.Linear(seg.islandWidthTop, seg.islandWidthBottom, t);
+    let island = null;
+    if (islandWidth > 8) {
+      const islandCenter = Phaser.Math.Linear(seg.islandCenterTop, seg.islandCenterBottom, t);
+      island = {
+        left: islandCenter - islandWidth / 2,
+        right: islandCenter + islandWidth / 2,
+        center: islandCenter,
+        width: islandWidth,
+      };
+    }
+
+    return { left: center - width / 2, right: center + width / 2, center, width, island };
   }
 
-  /** X aleatório dentro do rio na altura y, respeitando uma margem. */
-  randomXInRiver(y, margin = 30) {
+  /**
+   * Os canais navegáveis em uma altura y: um só, ou dois se houver
+   * ilha. `margin` é a folga interna exigida em cada borda.
+   */
+  channelsAt(y, margin = 30) {
     const b = this.getRiverBoundsAt(y);
-    const left = b.left + margin;
-    const right = b.right - margin;
-    if (right <= left) return b.center;
-    return Phaser.Math.Between(left, right);
+    if (!b.island) {
+      return [{ left: b.left + margin, right: b.right - margin }]
+        .filter((c) => c.right > c.left);
+    }
+    return [
+      { left: b.left + margin, right: b.island.left - margin },
+      { left: b.island.right + margin, right: b.right - margin },
+    ].filter((c) => c.right > c.left);
+  }
+
+  /** X aleatório dentro do rio na altura y, respeitando uma margem.
+   *  Com ilha, sorteia um dos canais com peso pela largura. */
+  randomXInRiver(y, margin = 30) {
+    let channels = this.channelsAt(y, margin);
+    if (channels.length === 0) {
+      // Nenhum canal comporta a margem pedida. Cai para o centro do
+      // canal mais largo — nunca para o centro do rio, que com ilha
+      // seria justamente sobre a terra.
+      channels = this.channelsAt(y, 0);
+      if (channels.length === 0) return this.getRiverBoundsAt(y).center;
+      const widest = channels.reduce((a, c) => (c.right - c.left > a.right - a.left ? c : a));
+      return (widest.left + widest.right) / 2;
+    }
+
+    const total = channels.reduce((sum, c) => sum + (c.right - c.left), 0);
+    let pick = Math.random() * total;
+    for (const c of channels) {
+      const w = c.right - c.left;
+      if (pick < w) return Phaser.Math.Between(c.left, c.right);
+      pick -= w;
+    }
+    const last = channels[channels.length - 1];
+    return Phaser.Math.Between(last.left, last.right);
+  }
+
+  /** Existe algum canal com pelo menos `width` px de largura em y?
+   *  Usado para não spawnar cascos grandes em bifurcações estreitas. */
+  hasChannelWide(y, width) {
+    return this.channelsAt(y, 0).some((c) => c.right - c.left >= width);
   }
 
   /** X sobre uma margem (para torres terrestres). side: -1 esq, 1 dir. */

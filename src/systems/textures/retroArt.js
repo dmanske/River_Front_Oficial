@@ -12,6 +12,8 @@
 // Cada função recebe a fábrica (`f`) e usa f.make / f.pxMap / f.copy.
 // ============================================================
 
+import themeManager from '../ThemeManager.js';
+
 // Paleta compartilhada — cores chapadas no espírito do 2600
 const PAL = {
   black: 0x000000,
@@ -63,7 +65,11 @@ export default function buildRetroArt(f) {
 // fica com textura ausente.
 // ------------------------------------------------------------
 function buildOriginalSprites(f) {
-  if (!f.copy('player', 'atari-jetfighter')) {
+  // A cor do avião é escolhida pelo jogador (ver AIRCRAFT.retro): a
+  // silhueta original é repintada, preservando o desenho de 1 bit.
+  const aircraft = themeManager.aircraft;
+  if (!f.recolorSilhouette('player', 'atari-jetfighter', aircraft.color)) {
+    const fallback = Phaser.Display.Color.HexStringToColor(aircraft.color).color;
     f.make('player', 32, 32, (g) => f.pxMap(g, [
       '...jj...',
       '...jj...',
@@ -73,7 +79,7 @@ function buildOriginalSprites(f) {
       '..jjjj..',
       '.jj..jj.',
       '.j....j.',
-    ], { j: PAL.yellow }, 4));
+    ], { j: fallback }, 4));
   }
 
   if (!f.copy('boat', 'atari-ship')) {
@@ -102,6 +108,20 @@ function buildOriginalSprites(f) {
   }
 
   // Depósito alto (32×56), do tamanho da hitbox de sobrevoo
+  // Caça inimigo (40×40), desenhado apontando para BAIXO: ele mergulha
+  // na direção do jogador. Cinza claro com núcleo vermelho para
+  // destacar contra a água e ler como ameaça.
+  f.make('jet', 40, 40, (g) => f.pxMap(g, [
+    '.r....r.',
+    '.rr..rr.',
+    '..rrrr..',
+    '..rwwr..',
+    'rrrwwrrr',
+    '.rrwwrr.',
+    '..rrrr..',
+    '...rr...',
+  ], { r: PAL.greyPale, w: PAL.red }, 5));
+
   if (!f.copy('fuel', 'atari-fuel')) {
     f.make('fuel', 32, 56, (g) => f.pxMap(g, [
       'gggg',
