@@ -101,19 +101,26 @@ function buildOriginalSprites(f) {
     ], { k: PAL.dark, b: PAL.brown }, 5));
   }
 
+  // Depósito alto (32×56), do tamanho da hitbox de sobrevoo
   if (!f.copy('fuel', 'atari-fuel')) {
-    f.make('fuel', 30, 30, (g) => f.pxMap(g, [
-      'gggggggggg',
-      'gwwgggwwwg',
-      'gwggggwggg',
-      'gwwgggwwwg',
-      'gwggggwggg',
-      'gwwgggwwwg',
-      'gggggggggg',
-      'gwwwggwwwg',
-      'gwggggwggg',
-      'gggggggggg',
-    ], { g: PAL.greenDark, w: PAL.white }, 3));
+    f.make('fuel', 32, 56, (g) => f.pxMap(g, [
+      'gggg',
+      'gwwg',
+      'gwgg',
+      'gwwg',
+      'gggg',
+      'gwgg',
+      'gwgg',
+      'gwwg',
+      'gggg',
+      'gwwg',
+      'gwgg',
+      'gwwg',
+      'gggg',
+      'gwgg',
+      'gwwg',
+      'gggg',
+    ], { g: PAL.greenDark, w: PAL.white }, 4));
   }
 
   if (!f.copy('proj-player', 'atari-bullet')) {

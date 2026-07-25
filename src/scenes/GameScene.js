@@ -143,7 +143,7 @@ export default class GameScene extends Phaser.Scene {
     this.mobileControls = new MobileControls(this, this.inputState);
 
     // ---------- Combustível garantido ----------
-    this.nextFuelDist = GAME_CONFIG.fuel.firstCapsuleMaxDist;
+    this.nextFuelDist = GAME_CONFIG.fuel.firstDepotMaxDist;
 
     // ---------- Tutorial (apenas na primeira partida) ----------
     this.tutorial = { active: false, index: 0, timer: null };
@@ -327,7 +327,9 @@ export default class GameScene extends Phaser.Scene {
     if (this.isOverFuelThisFrame) {
       this.isOverFuelThisFrame = false;
       const speedFrac = Phaser.Math.Clamp((this.scrollSpeed - CFG.scroll.minSpeed) / (CFG.scroll.maxSpeed - CFG.scroll.minSpeed), 0, 1);
-      const refuelRate = Phaser.Math.Linear(55, 20, speedFrac);
+      // Taxa proporcional ao tanque: devagar enche tudo, acelerado quase nada
+      const refuelRate = this.player.maxFuel
+        * Phaser.Math.Linear(f.refuelTankPerSecSlow, f.refuelTankPerSecFast, speedFrac);
 
       // O limiar acompanha o tanque atual (a melhoria TANQUE +15% aumenta maxFuel)
       const fullAt = this.player.maxFuel * 0.95;
@@ -367,12 +369,12 @@ export default class GameScene extends Phaser.Scene {
     }
   }
 
-  /** Cápsulas de combustível garantidas por distância. */
+  /** Depósitos de combustível garantidos por distância percorrida. */
   maybeSpawnFuel() {
     if (this.level.distance < this.nextFuelDist) return;
     const f = GAME_CONFIG.fuel;
     this.nextFuelDist = this.level.distance
-      + f.capsuleMaxSpacing * Phaser.Math.FloatBetween(0.8, 1.1);
+      + f.depotMaxSpacing * Phaser.Math.FloatBetween(0.8, 1.1);
     this.spawnPowerUp(this.level.randomXInRiver(40, 60), -30, 'FUEL');
   }
 
@@ -602,13 +604,28 @@ export default class GameScene extends Phaser.Scene {
     this.damagePlayer(GAME_CONFIG.player.bridgeContactDamage);
   }
 
+  // Como no River Raid original, dá para destruir o depósito a tiros
+  // por pontos — mas só com fogo deliberado (ver fuel.depotHp), para
+  // que um disparo perdido não custe o reabastecimento.
   onPlayerProjectileHitsPowerUp(proj, powerUp) {
     proj.deactivate();
+    this.shotsHit += 1;
+
+    powerUp.hp -= proj.damage;
+    if (powerUp.hp > 0) {
+      powerUp.setTintFill(0xffffff);
+      this.time.delayedCall(50, () => { if (powerUp.active) powerUp.clearTint(); });
+      return;
+    }
+
+    const x = powerUp.x;
+    const y = powerUp.y;
+    const score = powerUp.type === 'FUEL' ? GAME_CONFIG.fuel.depotScore : 80;
     powerUp.deactivate();
-    this.explode(powerUp.x, powerUp.y, 0.7);
+    this.explode(x, y, 0.7);
     this.audio.playExplosion(false);
-    this.addScore(80);
-    this.hud.popup(powerUp.x, powerUp.y, '+80', '#ffd54f');
+    this.addScore(score);
+    this.hud.popup(x, y, `+${score}`, '#ffd54f');
   }
 
   onPlayerCollectsPowerUp(powerUp) {

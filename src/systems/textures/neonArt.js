@@ -326,16 +326,26 @@ function buildWorldProps(f) {
 // Coletáveis
 // ------------------------------------------------------------
 function buildPickups(f) {
-  f.make('fuel', 30, 30, (g) => {
-    g.fillStyle(0x2ecc71, 0.35);
-    g.fillCircle(15, 15, 14);
-    g.fillStyle(0x1e8449, 1);
-    g.fillRoundedRect(5, 7, 20, 16, 8);
+  // Depósito de combustível: tanque ALTO (32×56), do tamanho da
+  // hitbox de sobrevoo. Mesmas dimensões do sprite original do Atari,
+  // para os dois temas se comportarem igual.
+  f.make('fuel', 32, 56, (g) => {
+    g.fillStyle(0x2ecc71, 0.22);          // halo
+    g.fillRoundedRect(1, 3, 30, 50, 10);
+    g.fillStyle(0x1e8449, 1);             // corpo do tanque
+    g.fillRoundedRect(4, 6, 24, 44, 7);
     g.lineStyle(2, 0x2ecc71, 1);
-    g.strokeRoundedRect(5, 7, 20, 16, 8);
+    g.strokeRoundedRect(4, 6, 24, 44, 7);
+    g.fillStyle(0x27ae60, 1);             // faixa central
+    g.fillRect(4, 24, 24, 9);
+    // "F U E L" sugerido em blocos, como no letreiro original
     g.fillStyle(WHITE, 1);
-    g.fillRect(13, 10, 4, 10);
-    g.fillRect(9, 13, 12, 4);
+    g.fillRect(9, 11, 14, 3);
+    g.fillRect(9, 11, 3, 9);
+    g.fillRect(9, 39, 3, 9);
+    g.fillRect(9, 45, 14, 3);
+    g.fillStyle(CYAN, 0.9);               // bocal
+    g.fillRect(13, 1, 6, 5);
   });
 
   f.make('powerup-double', 30, 30, (g) => {

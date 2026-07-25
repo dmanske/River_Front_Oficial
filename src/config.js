@@ -74,9 +74,30 @@ export const GAME_CONFIG = {
   fuel: {
     drainMin: 1.18,             // /s desacelerando (≈85 s)
     drainMax: 2.5,              // /s acelerando (≈40 s)
-    firstCapsuleMaxDist: 4500,  // 1º depósito garantido antes de ~40% do tanque
-    capsuleMaxSpacing: 7000,    // espaçamento máximo entre cápsulas (px)
+    firstDepotMaxDist: 3000,    // 1º depósito garantido em ~15 s de voo
+    depotMaxSpacing: 3800,      // espaçamento entre depósitos (≈15–21 s)
     lowFuelWarnAt: 25,          // alerta amarelo/vermelho na HUD
+
+    // Reabastecimento por sobrevoo, em FRAÇÃO DO TANQUE por segundo
+    // (proporcional ao tanque, então a melhoria TANQUE +15% não
+    // torna o abastecimento pior).
+    //
+    // O ganho real depende do tempo de contato, que é a altura do
+    // depósito + a do avião dividida pela velocidade de rolagem:
+    //   devagar (120 px/s) → ~0,70 s × 160/s ≈ tanque cheio
+    //   cruzeiro (200 px/s) → ~0,42 s × 118/s ≈ metade do tanque
+    //   acelerado (320 px/s) → ~0,26 s ×  55/s ≈ quase nada
+    // É a escolha do River Raid: desacelerar para encher custa tempo
+    // e te deixa exposto, mas é a única forma de completar o tanque.
+    refuelTankPerSecSlow: 1.6,
+    refuelTankPerSecFast: 0.55,
+    depotBody: { w: 30, h: 50 }, // hitbox alta: dá tempo de sobrevoo
+    // Como no original, o depósito PODE ser destruído a tiros por
+    // pontos — mas exige fogo deliberado (~6 tiros). Com 1 tiro só,
+    // um disparo perdido custava o reabastecimento inteiro, e o alvo
+    // é alto justamente para facilitar o sobrevoo.
+    depotHp: 60,
+    depotScore: 80,
   },
 
   // Pontuação
