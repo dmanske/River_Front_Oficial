@@ -6,6 +6,7 @@
 // acessórios visuais (rotor do helicóptero, canhão da torre).
 // ============================================================
 
+import viewport from '../systems/Viewport.js';
 import { GAME_CONFIG } from '../config.js';
 
 const TEXTURES = {
@@ -75,7 +76,13 @@ export default class Enemy {
 
   /** Ativa (ou reutiliza) o inimigo. opts: { side } para HELI/TURRET. */
   activate(x, y, opts = {}) {
-    const hpMult = this.scene.difficulty ? this.scene.difficulty.getHpMult() : 1;
+    // Blindagem leve (barco, helicóptero, caça) ignora a rampa de vida:
+    // eles morrem com um tiro em QUALQUER setor, como no original.
+    // Aplicar +12% por setor aqui devolveria o segundo tiro já no setor
+    // 2, e de forma invisível — o jogador só sentiria a arma "piorando".
+    const hpMult = (this.cfg.lightArmor || !this.scene.difficulty)
+      ? 1
+      : this.scene.difficulty.getHpMult();
     this.hp = Math.round(this.cfg.hp * hpMult);
     this.active = true;
     this.side = opts.side || 1;
@@ -99,9 +106,10 @@ export default class Enemy {
     if (this.type === 'HELI') {
       // Entra pela lateral mirando um ponto próximo ao jogador
       this.state = 'entering';
-      const playerX = this.scene.player ? this.scene.player.x : GAME_CONFIG.width / 2;
+      const playerX = this.scene.player ? this.scene.player.x : viewport.cx;
       this.targetX = Phaser.Math.Clamp(
-        playerX + Phaser.Math.Between(-120, 120), 60, GAME_CONFIG.width - 60,
+        playerX + Phaser.Math.Between(-120, 120),
+        viewport.playLeft + 60, viewport.playRight - 60,
       );
       this.rotor.setPosition(x, y).setActive(true).setVisible(true);
     } else if (this.type === 'TURRET') {
@@ -135,14 +143,14 @@ export default class Enemy {
     else if (this.type === 'WARSHIP') this.updateWarship(dt, time, speedMult);
 
     // Saiu da tela por baixo → volta ao pool
-    if (this.sprite.y > GAME_CONFIG.height + 80) {
+    if (this.sprite.y > viewport.H + 80) {
       this.deactivate();
       return;
     }
 
     // Disparo principal (BOAT/TURRET; os demais tipos têm lógica própria)
     if ((this.type === 'BOAT' || this.type === 'TURRET')
-      && time >= this.nextFireAt && this.sprite.y > 20 && this.sprite.y < GAME_CONFIG.height - 160) {
+      && time >= this.nextFireAt && this.sprite.y > 20 && this.sprite.y < viewport.H - 160) {
       this.fireAimed(time);
     }
 
@@ -209,7 +217,7 @@ export default class Enemy {
       this.burstLeft -= 1;
       this.nextBurstShotAt = time + this.cfg.burstGapMs;
       if (this.active) this.fireAimed(time, false);
-    } else if (time >= this.nextFireAt && s.y > 40 && s.y < GAME_CONFIG.height - 200) {
+    } else if (time >= this.nextFireAt && s.y > 40 && s.y < viewport.H - 200) {
       this.nextFireAt = time + this.cfg.fireRateMs;
       this.burstLeft = this.cfg.burstCount;
       this.nextBurstShotAt = time;
@@ -257,7 +265,7 @@ export default class Enemy {
     }
 
     const dist = Phaser.Math.Distance.Between(s.x, s.y, player.x, player.y);
-    const inWindow = s.y > 80 && s.y < GAME_CONFIG.height - 200 && dist < this.cfg.lockRange;
+    const inWindow = s.y > 80 && s.y < viewport.H - 200 && dist < this.cfg.lockRange;
 
     if (this.state === 'idle' && inWindow && time >= this.nextFireAt) {
       this.state = 'telegraph';
@@ -325,7 +333,7 @@ export default class Enemy {
     if (s.x > bounds.right - 52) { s.x = bounds.right - 52; this.driftDir = -1; }
     this.avoidIsland(bounds, 52);
 
-    if (s.y > 60 && s.y < GAME_CONFIG.height - 160) {
+    if (s.y > 60 && s.y < viewport.H - 160) {
       if (time >= this.nextFireAt) {
         this.nextFireAt = time + this.cfg.fireRateMs;
         this.fireAimed(time, false, -this.cfg.gunOffset);

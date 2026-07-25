@@ -6,6 +6,7 @@
 // ============================================================
 
 import { GAME_CONFIG } from '../config.js';
+import viewport from '../systems/Viewport.js';
 
 const DEPTH = 110;
 
@@ -30,10 +31,28 @@ export default class MobileControls {
     return this.objects.length > 0;
   }
 
+  /**
+   * Reconstrói os controles após um redimensionamento. Recriar é
+   * preferível a reposicionar: além das posições, a zona de toque do
+   * joystick e os raios dependem das dimensões da tela, e mover cada
+   * peça na mão deixaria fácil esquecer uma.
+   */
+  rebuild() {
+    this.destroy();
+    if (this.shouldShow()) this.build();
+  }
+
+  destroy() {
+    this.objects.forEach((o) => o.destroy());
+    this.objects = [];
+  }
+
   build() {
     const scene = this.scene;
-    const W = GAME_CONFIG.width;
-    const H = GAME_CONFIG.height;
+    // Bordas REAIS da tela: o polegar procura o canto físico do
+    // aparelho, não a borda da coluna de jogo.
+    const W = viewport.W;
+    const H = viewport.H;
 
     // ---------- Joystick (inferior esquerdo) ----------
     this.joyHome = { x: 92, y: H - 112 };

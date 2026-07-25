@@ -6,8 +6,16 @@
 // ============================================================
 
 import { GAME_CONFIG, BIOMES, DEFAULT_BIOME } from '../config.js';
+import viewport from './Viewport.js';
+import themeManager from './ThemeManager.js';
+import { paintSegment, paintWaterFx } from './RiverPainter.js';
 
 const CFG = GAME_CONFIG.river;
+
+// Decorações por segmento numa tela estreita. Em telas largas a margem
+// é muito maior, então o pool cresce proporcionalmente — senão o
+// terreno extra fica visivelmente vazio.
+const BASE_DECOS = 3;
 
 export default class LevelGenerator {
   constructor(scene, biomeId = DEFAULT_BIOME) {
@@ -22,6 +30,9 @@ export default class LevelGenerator {
     this.graceUntil = CFG.graceDist;
     // Ilha em construção (bifurcação do rio). null = canal único.
     this.island = null;
+    // Posição da coluna de jogo quando o rio foi construído. Serve de
+    // referência para reposicionar o traçado se a janela mudar de tamanho.
+    this.builtPlayLeft = viewport.playLeft;
 
     // Pool de rochas (obstáculos físicos dentro do rio)
     this.rocks = scene.physics.add.group({ maxSize: 12 });
@@ -49,15 +60,18 @@ export default class LevelGenerator {
   // ----------------------------------------------------------
   buildInitialRiver() {
     const segH = CFG.segmentHeight;
-    const count = Math.ceil(GAME_CONFIG.height / segH) + 2;
-    const cx = GAME_CONFIG.width / 2;
+    const count = Math.ceil(viewport.H / segH) + 2;
+    // O rio nasce no centro da COLUNA DE JOGO (que é o centro do mundo,
+    // já que a coluna é centrada) — nunca no centro de uma tela larga
+    // por acaso: é o mesmo ponto de partida em qualquer resolução.
+    const cx = viewport.cx;
 
     // A tela nasce com o rio reto e largo (zona segura de partida)
     let bottomCenter = cx;
     let bottomWidth = CFG.startWidth;
 
     for (let i = 0; i < count; i++) {
-      const y = GAME_CONFIG.height - (i + 1) * segH;
+      const y = viewport.H - (i + 1) * segH;
       const drift = i === 0 ? { center: bottomCenter, width: bottomWidth } : this.driftValues(bottomCenter, bottomWidth, true);
       const seg = this.createSegment(y, drift.center, drift.width, bottomCenter, bottomWidth);
       this.segments.push(seg);
@@ -76,9 +90,12 @@ export default class LevelGenerator {
     width = Phaser.Math.Clamp(width, minWidth, CFG.maxWidth);
 
     let center = fromCenter + Phaser.Math.Between(-CFG.centerDrift, CFG.centerDrift) * factor;
-    // Garante que o rio caiba na tela com uma margem mínima de terra
-    const minC = width / 2 + 16;
-    const maxC = GAME_CONFIG.width - width / 2 - 16;
+    // O rio deriva dentro da COLUNA DE JOGO, não da tela inteira. É isso
+    // que mantém o balanceamento idêntico em qualquer resolução: numa
+    // tela larga o jogador vê mais margem, mas o trecho navegável e a
+    // amplitude da deriva continuam exatamente os mesmos.
+    const minC = viewport.playLeft + width / 2 + 16;
+    const maxC = viewport.playRight - width / 2 - 16;
     center = Phaser.Math.Clamp(center, minC, maxC);
 
     return { center, width };
@@ -133,9 +150,10 @@ export default class LevelGenerator {
     const waterFx = this.scene.add.graphics().setDepth(1);
     waterFx.y = y;
 
-    // Pool fixo de decorações por segmento (reutilizadas a cada reciclagem)
+    // Pool fixo de decorações por segmento (reutilizadas a cada reciclagem).
+    // O tamanho acompanha a largura do mundo e a densidade do tema.
     const decorations = [];
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < this.decoCount(); i++) {
       const img = this.scene.add.image(-100, -100, this.biome.decorations[0])
         .setDepth(2).setVisible(false);
       decorations.push(img);
@@ -155,104 +173,39 @@ export default class LevelGenerator {
     return seg;
   }
 
+  /** Quantas decorações por segmento, dada a largura do mundo e o tema. */
+  decoCount() {
+    const widthFactor = viewport.W / GAME_CONFIG.width; // 1 em tela estreita
+    const density = themeManager.world.decoDensity || 1;
+    return Math.min(10, Math.round(BASE_DECOS * widthFactor * density));
+  }
+
+  /** Contexto de pintura entregue ao RiverPainter. */
+  paintContext(seg) {
+    return { H: CFG.segmentHeight, W: viewport.W, biome: seg.biome };
+  }
+
   // ----------------------------------------------------------
   // Desenho do segmento (coordenadas locais, topo = 0)
+  //
+  // A pintura em si mora no RiverPainter, que tem uma versão para
+  // cada tema. Aqui ficam só a geometria e os seeds — assim os dois
+  // estilos garantidamente descrevem o MESMO rio, e a colisão
+  // analítica continua correspondendo ao que se vê.
   // ----------------------------------------------------------
   drawSegment(seg) {
-    const g = seg.graphics;
-    const H = CFG.segmentHeight;
     // O bioma é gravado no segmento: ao trocar de setor, os segmentos
     // antigos continuam com a paleta antiga e a transição acontece
     // naturalmente conforme eles são recicladas no topo.
     seg.biome = this.biome;
-    const b = seg.biome;
-    g.clear();
 
-    const lt = seg.centerTop - seg.widthTop / 2;
-    const rt = seg.centerTop + seg.widthTop / 2;
-    const lb = seg.centerBottom - seg.widthBottom / 2;
-    const rb = seg.centerBottom + seg.widthBottom / 2;
-
-    // Água (base + centro mais profundo)
-    g.fillStyle(b.water, 1);
-    g.fillPoints([{ x: lt, y: 0 }, { x: rt, y: 0 }, { x: rb, y: H + 1 }, { x: lb, y: H + 1 }], true);
-    g.fillStyle(b.waterDark, 0.5);
-    const insetT = seg.widthTop * 0.18;
-    const insetB = seg.widthBottom * 0.18;
-    g.fillPoints([
-      { x: lt + insetT, y: 0 }, { x: rt - insetT, y: 0 },
-      { x: rb - insetB, y: H + 1 }, { x: lb + insetB, y: H + 1 },
-    ], true);
-
-    // Margens (terra)
-    g.fillStyle(b.bank, 1);
-    g.fillPoints([{ x: 0, y: 0 }, { x: lt, y: 0 }, { x: lb, y: H + 1 }, { x: 0, y: H + 1 }], true);
-    g.fillPoints([
-      { x: rt, y: 0 }, { x: GAME_CONFIG.width, y: 0 },
-      { x: GAME_CONFIG.width, y: H + 1 }, { x: rb, y: H + 1 },
-    ], true);
-
-    // Sombreamento interno da margem (profundidade)
-    g.fillStyle(b.bankDark, 0.55);
-    g.fillPoints([{ x: lt - 14, y: 0 }, { x: lt, y: 0 }, { x: lb, y: H + 1 }, { x: lb - 14, y: H + 1 }], true);
-    g.fillPoints([{ x: rt, y: 0 }, { x: rt + 14, y: 0 }, { x: rb + 14, y: H + 1 }, { x: rb, y: H + 1 }], true);
-
-    // Manchas de terreno: quebram a cor chapada da margem e dão
-    // textura ao bioma. Os seeds são sorteados a cada reciclagem.
+    // Seeds das manchas de terreno, sorteados a cada reciclagem
     seg.bankSeeds = seg.bankSeeds || [];
     for (let i = 0; i < 4; i++) {
       seg.bankSeeds[i] = { t: Math.random(), s: Math.random(), left: Math.random() < 0.5 };
     }
-    seg.bankSeeds.forEach((patch, i) => {
-      const t = patch.t;
-      const edge = patch.left
-        ? Phaser.Math.Linear(lt, lb, t)
-        : Phaser.Math.Linear(rt, rb, t);
-      const room = patch.left ? edge - 6 : GAME_CONFIG.width - edge - 6;
-      if (room < 26) return;
-      const w = 14 + patch.s * Math.min(40, room - 12);
-      const x = patch.left ? edge - 6 - w : edge + 6;
-      g.fillStyle(i % 2 === 0 ? b.bankDark : b.bankEdge, 0.22);
-      g.fillRect(x, t * H, w, 10 + patch.s * 16);
-    });
 
-    // Borda viva (linha de contato água/terra)
-    g.lineStyle(3, b.bankEdge, 0.85);
-    g.lineBetween(lt, 0, lb, H + 1);
-    g.lineBetween(rt, 0, rb, H + 1);
-
-    this.drawIsland(seg, g, H, b);
-  }
-
-  /** Massa de terra central que divide o rio em dois canais. */
-  drawIsland(seg, g, H, b) {
-    if (seg.islandWidthTop <= 0 && seg.islandWidthBottom <= 0) return;
-
-    const ilt = seg.islandCenterTop - seg.islandWidthTop / 2;
-    const irt = seg.islandCenterTop + seg.islandWidthTop / 2;
-    const ilb = seg.islandCenterBottom - seg.islandWidthBottom / 2;
-    const irb = seg.islandCenterBottom + seg.islandWidthBottom / 2;
-
-    // Corpo de terra
-    g.fillStyle(b.bank, 1);
-    g.fillPoints([
-      { x: ilt, y: 0 }, { x: irt, y: 0 },
-      { x: irb, y: H + 1 }, { x: ilb, y: H + 1 },
-    ], true);
-
-    // Miolo mais escuro, para não ficar um borrão chapado
-    const insetT = seg.islandWidthTop * 0.3;
-    const insetB = seg.islandWidthBottom * 0.3;
-    g.fillStyle(b.bankDark, 0.5);
-    g.fillPoints([
-      { x: ilt + insetT, y: 0 }, { x: irt - insetT, y: 0 },
-      { x: irb - insetB, y: H + 1 }, { x: ilb + insetB, y: H + 1 },
-    ], true);
-
-    // Borda viva nas duas margens da ilha
-    g.lineStyle(3, b.bankEdge, 0.85);
-    g.lineBetween(ilt, 0, ilb, H + 1);
-    g.lineBetween(irt, 0, irb, H + 1);
+    paintSegment(seg.graphics, seg, this.paintContext(seg));
   }
 
   /**
@@ -261,20 +214,7 @@ export default class LevelGenerator {
    * ter fluxo próprio em vez de ser uma textura estática rolando.
    */
   drawWaterFx(seg, phase) {
-    const g = seg.waterFx;
-    const H = CFG.segmentHeight;
-    g.clear();
-    g.lineStyle(2, seg.biome.waterFoam, 0.2);
-
-    for (let i = 0; i < 3; i++) {
-      const yy = (((i / 3) * H) + phase) % H;
-      const t = yy / H;
-      const xl = Phaser.Math.Linear(seg.centerTop - seg.widthTop / 2, seg.centerBottom - seg.widthBottom / 2, t) + 16;
-      const xr = Phaser.Math.Linear(seg.centerTop + seg.widthTop / 2, seg.centerBottom + seg.widthBottom / 2, t) - 16;
-      if (xr - xl <= 40) continue;
-      const x1 = xl + seg.streakSeeds[i] * (xr - xl) * 0.6;
-      g.lineBetween(x1, yy, x1 + 26 + seg.streakSeeds[i] * 28, yy + 3);
-    }
+    paintWaterFx(seg.waterFx, seg, this.paintContext(seg), phase);
   }
 
   /** Árvores/arbustos nas margens (nunca dentro do rio). */
@@ -294,12 +234,13 @@ export default class LevelGenerator {
 
       const onLeft = Math.random() < 0.5;
       const marginIn = 26; // distância mínima da água
-      const space = onLeft ? leftEdge - marginIn : GAME_CONFIG.width - rightEdge - marginIn;
+      const W = viewport.W;
+      const space = onLeft ? leftEdge - marginIn : W - rightEdge - marginIn;
       if (space < 34) { img.setVisible(false); return; } // margem estreita demais
 
       const x = onLeft
         ? Phaser.Math.Between(14, Math.max(15, leftEdge - marginIn))
-        : Phaser.Math.Between(Math.min(GAME_CONFIG.width - 15, rightEdge + marginIn), GAME_CONFIG.width - 14);
+        : Phaser.Math.Between(Math.min(W - 15, rightEdge + marginIn), W - 14);
 
       img.setTexture(textures[Phaser.Math.Between(0, textures.length - 1)]);
       img.setPosition(x, seg.y + yLocal);
@@ -333,7 +274,7 @@ export default class LevelGenerator {
     // Recicla o que saiu pela base: vira o novo topo.
     // Os candidatos são coletados ANTES de mexer na lista — reordenar
     // this.segments no meio do próprio laço pulava segmentos.
-    const recyclable = this.segments.filter((seg) => seg.y >= GAME_CONFIG.height);
+    const recyclable = this.segments.filter((seg) => seg.y >= viewport.H);
     if (recyclable.length > 0) {
       for (const seg of recyclable) {
         const top = this.topSegment();
@@ -364,13 +305,13 @@ export default class LevelGenerator {
     for (const foam of this.foamPool) {
       if (!foam.active) continue;
       foam.y += dy;
-      if (foam.y > GAME_CONFIG.height + 20) foam.setActive(false).setVisible(false);
+      if (foam.y > viewport.H + 20) foam.setActive(false).setVisible(false);
     }
     this.rocks.getChildren().forEach((rock) => {
       if (!rock.active) return;
       rock.y += dy;
       rock.rotation += rock.spin * dt;
-      if (rock.y > GAME_CONFIG.height + 50) {
+      if (rock.y > viewport.H + 50) {
         this.rocks.killAndHide(rock);
         rock.body.enable = false; // igual aos outros caminhos de destruição
       }
@@ -511,13 +452,45 @@ export default class LevelGenerator {
     return this.channelsAt(y, 0).some((c) => c.right - c.left >= width);
   }
 
-  /** X sobre uma margem (para torres terrestres). side: -1 esq, 1 dir. */
+  /** X sobre uma margem (para torres terrestres). side: -1 esq, 1 dir.
+   *  Fica preso à COLUNA DE JOGO: uma torre na margem distante de um
+   *  monitor largo estaria longe demais para ser uma ameaça real. */
   bankXAt(y, side, offset = 34) {
     const b = this.getRiverBoundsAt(y);
     if (side < 0) {
-      return Math.max(24, b.left - offset);
+      return Math.max(viewport.playLeft + 24, b.left - offset);
     }
-    return Math.min(GAME_CONFIG.width - 24, b.right + offset);
+    return Math.min(viewport.playRight - 24, b.right + offset);
+  }
+
+  /**
+   * Reajusta o rio a uma nova largura de mundo (redimensionamento da
+   * janela / tela cheia). Recentra a deriva na coluna nova, repinta
+   * tudo e refaz as decorações — o traçado do rio é preservado, só
+   * reposicionado, para a partida não "pular" sob o jogador.
+   */
+  handleResize() {
+    // O deslocamento é exatamente o quanto a coluna de jogo andou.
+    // Derivar isso da média dos centros seria errado: o rio raramente
+    // está centrado, e o traçado sairia torto a cada redimensionamento.
+    const shift = viewport.playLeft - this.builtPlayLeft;
+    this.builtPlayLeft = viewport.playLeft;
+
+    this.segments.forEach((seg) => {
+      seg.centerTop += shift;
+      seg.centerBottom += shift;
+      seg.islandCenterTop += shift;
+      seg.islandCenterBottom += shift;
+      // O pool de decorações pode ter ficado pequeno para a tela nova
+      while (seg.decorations.length < this.decoCount()) {
+        seg.decorations.push(
+          this.scene.add.image(-100, -100, this.biome.decorations[0])
+            .setDepth(2).setVisible(false),
+        );
+      }
+      paintSegment(seg.graphics, seg, this.paintContext(seg));
+      this.placeDecorations(seg);
+    });
   }
 
 }

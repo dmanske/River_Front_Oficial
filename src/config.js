@@ -219,9 +219,23 @@ export const GAME_CONFIG = {
   },
 
   // Inimigos do MVP — vida, velocidade, dano, padrões e drops configuráveis
+  //
+  // BLINDAGEM LEVE (`lightArmor: true`): morre com UM tiro da
+  // metralhadora e NÃO recebe a rampa de vida por setor. É o
+  // comportamento do River Raid original, onde um tiro destruía
+  // qualquer alvo, e é coerente com o princípio de difficultyRamp:
+  // a dificuldade sobe por pressão, não por vida.
+  //
+  // Sem a isenção da rampa o conserto não duraria: com hp 10, o
+  // +12% do setor 2 já levaria a vida a 11 e o barco voltaria a
+  // exigir dois tiros — pior ainda, de forma invisível ao jogador.
+  //
+  // Alvos blindados (torre, lançador, navio, chefe) continuam com
+  // vida alta E com a rampa: é neles que o poder de fogo importa.
   enemies: {
     BOAT: {
-      hp: 20,
+      hp: 10,
+      lightArmor: true,
       score: 40,
       contactDamage: 25,
       fireRateMs: 2200,         // tiro mirado no jogador
@@ -232,7 +246,8 @@ export const GAME_CONFIG = {
       bodySize: { w: 44, h: 30 },
     },
     HELI: {
-      hp: 15,
+      hp: 10,
+      lightArmor: true,
       score: 60,
       contactDamage: 20,
       fireRateMs: 1800,         // tiros rápidos
@@ -277,7 +292,8 @@ export const GAME_CONFIG = {
     // leve o x do jogador. A ameaça é a colisão — obriga a desviar em
     // vez de trocar tiro, o que nenhum outro inimigo exige.
     JET: {
-      hp: 20,
+      hp: 10,
+      lightArmor: true,
       score: 100,               // mesma pontuação do jato original
       contactDamage: 40,
       diveSpeed: 300,           // px/s ADICIONAIS à rolagem do mundo

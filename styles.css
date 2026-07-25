@@ -15,18 +15,11 @@ body {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: #050d1a;
-  /* Fundo temático discreto nas laterais (visível em desktop) */
-  background-image:
-    radial-gradient(ellipse at 15% 20%, rgba(0, 229, 255, 0.06), transparent 45%),
-    radial-gradient(ellipse at 85% 80%, rgba(0, 229, 255, 0.05), transparent 45%),
-    repeating-linear-gradient(
-      45deg,
-      rgba(255, 255, 255, 0.012) 0px,
-      rgba(255, 255, 255, 0.012) 2px,
-      transparent 2px,
-      transparent 12px
-    );
+  /* Preto puro: o canvas agora acompanha a proporção da janela e cobre
+     praticamente tudo (ver src/systems/Viewport.js). O que sobra são
+     poucos pixels de arredondamento — e qualquer cor ou textura aqui
+     apareceria como uma moldura fina destoando do tema ativo. */
+  background: #000000;
   font-family: "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   color: #ffffff;
   -webkit-user-select: none;
@@ -46,8 +39,8 @@ body {
 
 #game-container canvas {
   display: block;
-  /* Sombra suave em volta da "tela" do jogo em desktop */
-  box-shadow: 0 0 60px rgba(0, 229, 255, 0.12);
+  /* Sem sombra: ela pressupunha um jogo em faixa central com fundo
+     visível em volta, o que não é mais o caso. */
 }
 
 /* ---------- Aviso de orientação (mobile em landscape) ---------- */

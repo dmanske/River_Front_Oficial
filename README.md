@@ -84,6 +84,7 @@ O navegador abre automaticamente em `http://localhost:8000`.
 | Bomba | Shift | Botão BOMBA |
 | Pausar | ESC / P | Botão ❚❚ |
 | Mutar som | M | — |
+| Tela cheia | F | — |
 
 ---
 

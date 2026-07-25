@@ -4,7 +4,7 @@
 // ativos e o desbloqueio progressivo de tipos (DifficultyManager).
 // ============================================================
 
-import { GAME_CONFIG } from '../config.js';
+import viewport from './Viewport.js';
 
 const MAX_ACTIVE = 10;
 
@@ -79,7 +79,7 @@ export default class EnemySpawner {
       }
     } else if (type === 'HELI') {
       const side = Math.random() < 0.5 ? -1 : 1;
-      const x = side < 0 ? -50 : GAME_CONFIG.width + 50;
+      const x = side < 0 ? viewport.playLeft - 50 : viewport.playRight + 50;
       scene.spawnEnemy('HELI', x, Phaser.Math.Between(120, 320), { side });
     } else if (type === 'JET') {
       // Entra pelo topo e corrige o rumo sozinho (ver Enemy.updateJet).

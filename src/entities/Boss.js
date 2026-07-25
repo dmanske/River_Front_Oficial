@@ -21,6 +21,7 @@
 // ============================================================
 
 import { GAME_CONFIG } from '../config.js';
+import themeManager from '../systems/ThemeManager.js';
 
 export default class Boss {
   constructor(scene) {
@@ -44,6 +45,9 @@ export default class Boss {
     // Núcleo (fase 3): some/aparece sobre o casco, pulsa suavemente
     this.core = scene.add.image(-300, -300, 'boss-core')
       .setDepth(11).setActive(false).setVisible(false);
+    // O núcleo é o ponto fraco: no neon ele pulsa com halo próprio,
+    // deixando óbvio onde atirar na fase 3.
+    themeManager.applyGlow(this.core, 0xff5252, 2.4, 0);
 
     this.nextFireAt = 0;
     this.nextFireAtB = 0;

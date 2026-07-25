@@ -3,6 +3,7 @@
 // Recebe os dados via init (vindos de GameScene.finishGame).
 // ============================================================
 
+import viewport from '../systems/Viewport.js';
 import { GAME_CONFIG } from '../config.js';
 import audioManager from '../systems/AudioManager.js';
 import textButton from '../ui/textButton.js';
@@ -21,8 +22,10 @@ export default class GameOverScene extends Phaser.Scene {
     audioManager.init(this);
     themeManager.applyToCamera(this.cameras.main);
 
-    const W = GAME_CONFIG.width;
-    const H = GAME_CONFIG.height;
+    // Dimensões REAIS da tela: o painel precisa cobrir o mundo
+    // inteiro, que em telas largas é maior que a coluna de jogo.
+    const W = viewport.W;
+    const H = viewport.H;
     const s = this.stats;
 
     this.add.rectangle(W / 2, H / 2, W, H, GAME_CONFIG.colors.bg, 1);

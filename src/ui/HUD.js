@@ -12,6 +12,7 @@
 
 import { GAME_CONFIG } from '../config.js';
 import themeManager from '../systems/ThemeManager.js';
+import viewport from '../systems/Viewport.js';
 
 const C = GAME_CONFIG.colors;
 
@@ -24,6 +25,13 @@ export default class HUD {
     this.font = themeManager.font;
     // No retrô as barras são retângulos duros; no neon, arredondados
     this.barRadius = themeManager.current.roundedUi ? 3 : 0;
+    this.style = themeManager.hud;
+    // A HUD é ancorada nas bordas REAIS da tela (não na coluna de jogo):
+    // em monitores largos ficaria flutuando no meio do terreno.
+    const W = viewport.W;
+    const H = viewport.H;
+    this.W = W;
+    this.H = H;
     this.container = scene.add.container(0, 0).setDepth(100).setScrollFactor(0);
 
     // ---------- Coluna esquerda: vida, arma, aviões, bombas ----------
@@ -54,49 +62,58 @@ export default class HUD {
       .setOrigin(0, 0.5).setVisible(false);
 
     // ---------- Coluna direita: pontuação e setor ----------
-    this.scoreText = this.makeText(GAME_CONFIG.width - 16, 12, '0', 22, '#ffffff', 1, 0);
-    this.sectorText = this.makeText(GAME_CONFIG.width - 16, 40, 'SETOR 1', 13, '#00e5ff', 1, 0);
-    this.biomeText = this.makeText(GAME_CONFIG.width - 16, 58, '', 11, '#9fb3c8', 1, 0);
+    this.scoreText = this.makeText(W - 16, 12, '0', 22, '#ffffff', 1, 0);
+    this.sectorText = this.makeText(W - 16, 40, 'SETOR 1', 13, '#00e5ff', 1, 0);
+    this.biomeText = this.makeText(W - 16, 58, '', 11, '#9fb3c8', 1, 0);
 
     // ---------- Centro: objetivo, combo, avisos ----------
-    this.missionText = this.makeText(GAME_CONFIG.width / 2, 12, '', 12, '#9fb3c8', 0.5, 0);
+    this.missionText = this.makeText(W / 2, 12, '', 12, '#9fb3c8', 0.5, 0);
 
-    this.comboText = this.makeText(GAME_CONFIG.width / 2, 56, '', 18, '#ffd54f', 0.5, 0)
+    this.comboText = this.makeText(W / 2, 56, '', 18, '#ffd54f', 0.5, 0)
       .setVisible(false).setStroke('#050d1a', 4);
     this.comboTween = null;
 
-    this.lowFuelText = this.makeText(GAME_CONFIG.width / 2, 120, '⚠ COMBUSTÍVEL BAIXO', 16, '#ffd54f', 0.5, 0)
+    this.lowFuelText = this.makeText(W / 2, 120, '⚠ COMBUSTÍVEL BAIXO', 16, '#ffd54f', 0.5, 0)
       .setVisible(false);
 
     // Barra de chefe (visível apenas durante a luta)
-    this.bossNameText = this.makeText(GAME_CONFIG.width / 2, 88, '', 13, '#ff5252', 0.5, 0)
+    this.bossNameText = this.makeText(W / 2, 88, '', 13, '#ff5252', 0.5, 0)
       .setVisible(false).setStroke('#050d1a', 3);
-    this.bossBarBg = scene.add.rectangle(GAME_CONFIG.width / 2, 106, 304, 10, 0x000000, 0.6)
+    this.bossBarBg = scene.add.rectangle(W / 2, 106, 304, 10, 0x000000, 0.6)
       .setStrokeStyle(1, C.red, 0.8).setVisible(false);
-    this.bossBarFill = scene.add.rectangle(GAME_CONFIG.width / 2 - 150, 106, 300, 6, C.red, 1)
+    this.bossBarFill = scene.add.rectangle(W / 2 - 150, 106, 300, 6, C.red, 1)
       .setOrigin(0, 0.5).setVisible(false);
 
     // Anúncio central (SETOR CONCLUÍDO, etc.)
-    this.announceText = this.makeText(GAME_CONFIG.width / 2, 340, '', 30, '#00e5ff', 0.5, 0)
+    this.announceText = this.makeText(W / 2, 340, '', 30, '#00e5ff', 0.5, 0)
       .setVisible(false).setStroke('#050d1a', 6);
     this.announceQueue = [];
     this.announceBusy = false;
 
     // Caixa de dica do tutorial
-    this.tipBg = scene.add.rectangle(GAME_CONFIG.width / 2, 660, 420, 40, 0x000000, 0.55)
+    this.tipBg = scene.add.rectangle(W / 2, 660, 420, 40, 0x000000, 0.55)
       .setStrokeStyle(1, C.cyan, 0.6).setVisible(false);
-    this.tipText = this.makeText(GAME_CONFIG.width / 2, 660, '', 16, '#ffffff', 0.5, 0)
+    this.tipText = this.makeText(W / 2, 660, '', 16, '#ffffff', 0.5, 0)
       .setVisible(false).setWordWrapWidth(400);
 
     // Gráficos das barras (redesenhados no update)
     this.bars = scene.add.graphics();
 
     // ---------- Rodapé: medidor clássico E —— FUEL —— F ----------
-    this.retroFuelBg = scene.add.rectangle(GAME_CONFIG.width / 2, GAME_CONFIG.height - 24, 380, 24, 0x000000, 0.85)
-      .setStrokeStyle(2, C.green, 0.8);
-    this.retroFuelLabelE = this.makeText(GAME_CONFIG.width / 2 - 170, GAME_CONFIG.height - 34, 'E', 14, '#ff5252', 0, 0);
-    this.retroFuelLabelTitle = this.makeText(GAME_CONFIG.width / 2, GAME_CONFIG.height - 34, 'FUEL', 13, '#2ecc71', 0.5, 0);
-    this.retroFuelLabelF = this.makeText(GAME_CONFIG.width / 2 + 160, GAME_CONFIG.height - 34, 'F', 14, '#2ecc71', 1, 0);
+    // No retrô o painel é o original (0.85 / borda 0.8); no neon fica
+    // mais translúcido para o brilho da barra dominar
+    this.retroFuelBg = scene.add.rectangle(W / 2, H - 24, 380, 24, 0x000000, this.style.panelAlpha)
+      .setStrokeStyle(2, C.green, this.style.glow ? 0.45 : 0.8);
+    this.retroFuelLabelE = this.makeText(W / 2 - 170, H - 34, 'E', 14, '#ff5252', 0, 0);
+    this.retroFuelLabelTitle = this.makeText(W / 2, H - 34, 'FUEL', 13, '#2ecc71', 0.5, 0);
+    this.retroFuelLabelF = this.makeText(W / 2 + 160, H - 34, 'F', 14, '#2ecc71', 1, 0);
+
+    // Só o neon ganha halo de texto; no retrô os números ficam chapados
+    if (this.style.glow) {
+      this.scoreText.setShadow(0, 0, '#00e5ff', 12, false, true);
+      this.sectorText.setShadow(0, 0, '#00e5ff', 8, false, true);
+      this.retroFuelLabelTitle.setShadow(0, 0, '#2ecc71', 8, false, true);
+    }
 
     this.container.add([
       this.retroFuelBg, this.retroFuelLabelE, this.retroFuelLabelTitle, this.retroFuelLabelF,
@@ -132,14 +149,20 @@ export default class HUD {
     // Medidor de combustível do rodapé (único do jogo)
     const fuelFrac = state.fuel / state.maxFuel;
     const fuelBlink = state.lowFuel && Math.sin(state.time / 130) > 0;
-    const barX = GAME_CONFIG.width / 2 - 145;
-    const barY = GAME_CONFIG.height - 29;
+    const barX = this.W / 2 - 145;
+    const barY = this.H - 29;
     const barW = 290;
     const barH = 10;
-    g.fillStyle(0x1a2a3a, 1);
-    g.fillRect(barX, barY, barW, barH);
-    g.fillStyle(state.lowFuel ? (fuelBlink ? C.red : C.yellow) : C.green, 1);
-    g.fillRect(barX, barY, barW * Phaser.Math.Clamp(fuelFrac, 0, 1), barH);
+    const fuelColor = state.lowFuel ? (fuelBlink ? C.red : C.yellow) : C.green;
+    if (this.style.glow) {
+      this.drawBarGlow(g, barX, barY, barW, barH, fuelFrac, fuelColor);
+    } else {
+      // Medidor original: dois retângulos chapados, sem moldura nem raio
+      g.fillStyle(0x1a2a3a, 1);
+      g.fillRect(barX, barY, barW, barH);
+      g.fillStyle(fuelColor, 1);
+      g.fillRect(barX, barY, barW * Phaser.Math.Clamp(fuelFrac, 0, 1), barH);
+    }
 
     this.scoreText.setText(state.score.toLocaleString('pt-BR'));
     this.sectorText.setText(`SETOR ${state.sector}`);
@@ -167,7 +190,18 @@ export default class HUD {
     if (state.mission !== undefined) this.missionText.setText(state.mission);
   }
 
+  /**
+   * Barra de medidor. O retrô usa o desenho ORIGINAL (chapado, de
+   * canto reto); o neon acrescenta halo e reflexo. Quem chama não
+   * precisa saber qual tema está ativo.
+   */
   drawBar(g, x, y, w, h, fraction, color) {
+    if (this.style.glow) this.drawBarGlow(g, x, y, w, h, fraction, color);
+    else this.drawBarPlain(g, x, y, w, h, fraction, color);
+  }
+
+  /** Barra original: fundo, trilha e preenchimento. Não mexer. */
+  drawBarPlain(g, x, y, w, h, fraction, color) {
     const frac = Phaser.Math.Clamp(fraction, 0, 1);
     const r = this.barRadius;
     g.fillStyle(0x000000, 0.55);
@@ -178,6 +212,36 @@ export default class HUD {
       g.fillStyle(color, 1);
       g.fillRoundedRect(x, y, Math.max(4, w * frac), h, r);
     }
+  }
+
+  /**
+   * NEON — a mesma barra com halo e reflexo. O brilho é feito por
+   * passadas de alpha (e não por post-FX) porque a barra é
+   * redesenhada todo frame, e assim custa o mesmo no fallback Canvas.
+   */
+  drawBarGlow(g, x, y, w, h, fraction, color) {
+    const frac = Phaser.Math.Clamp(fraction, 0, 1);
+    const r = this.barRadius;
+
+    g.fillStyle(0x000000, 0.5);
+    g.fillRoundedRect(x - 2, y - 2, w + 4, h + 4, r + 1);
+    g.fillStyle(0x0d1a26, 0.9);
+    g.fillRoundedRect(x, y, w, h, r);
+    g.lineStyle(1, color, 0.22);
+    g.strokeRoundedRect(x, y, w, h, r);
+
+    if (frac <= 0) return;
+    const fw = Math.max(4, w * frac);
+
+    g.fillStyle(color, 0.16);
+    g.fillRoundedRect(x - 3, y - 3, fw + 6, h + 6, r + 2);
+    g.fillStyle(color, 0.28);
+    g.fillRoundedRect(x - 1, y - 1, fw + 2, h + 2, r + 1);
+    g.fillStyle(color, 1);
+    g.fillRoundedRect(x, y, fw, h, r);
+    // Reflexo na metade de cima: o que faz a barra parecer acesa
+    g.fillStyle(0xffffff, 0.28);
+    g.fillRoundedRect(x + 1, y + 1, fw - 2, Math.max(1, h * 0.35), r);
   }
 
   barColor(fraction) {
@@ -318,5 +382,39 @@ export default class HUD {
     this.bossNameText.setVisible(false);
     this.bossBarBg.setVisible(false);
     this.bossBarFill.setVisible(false);
+  }
+
+  // ----------------------------------------------------------
+  // Redimensionamento da janela
+  // ----------------------------------------------------------
+  /**
+   * Reancora o que depende da largura da tela. A coluna esquerda é
+   * ancorada em x fixo, então não precisa de nada — só os elementos
+   * centrados e os da direita se movem.
+   */
+  handleResize() {
+    const W = viewport.W;
+    const H = viewport.H;
+    this.W = W;
+    this.H = H;
+
+    const right = [this.scoreText, this.sectorText, this.biomeText];
+    right.forEach((t) => t.setX(W - 16));
+
+    const centered = [
+      this.missionText, this.comboText, this.lowFuelText, this.bossNameText,
+      this.bossBarBg, this.announceText, this.tipBg, this.tipText,
+      this.retroFuelBg, this.retroFuelLabelTitle,
+    ];
+    centered.forEach((o) => o.setX(W / 2));
+
+    this.bossBarFill.setX(W / 2 - 150);
+    this.retroFuelLabelE.setX(W / 2 - 170);
+    this.retroFuelLabelF.setX(W / 2 + 160);
+
+    // Os elementos do rodapé são posicionados a partir da base
+    [this.retroFuelBg].forEach((o) => o.setY(H - 24));
+    [this.retroFuelLabelE, this.retroFuelLabelTitle, this.retroFuelLabelF]
+      .forEach((o) => o.setY(H - 34));
   }
 }

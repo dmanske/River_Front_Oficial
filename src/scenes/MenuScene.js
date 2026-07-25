@@ -12,6 +12,8 @@ import { GAME_CONFIG } from '../config.js';
 import saveManager from '../systems/SaveManager.js';
 import audioManager from '../systems/AudioManager.js';
 import themeManager, { THEMES } from '../systems/ThemeManager.js';
+import viewport from '../systems/Viewport.js';
+import ScreenEffects from '../ui/ScreenEffects.js';
 import TextureFactory from '../systems/TextureFactory.js';
 
 export default class MenuScene extends Phaser.Scene {
@@ -48,26 +50,39 @@ export default class MenuScene extends Phaser.Scene {
   }
 
   // ----------------------------------------------------------
-  // Fundo: gradiente escuro + espuma descendo + sobrevoos
+  // Fundo: base do tema + espuma descendo + sobrevoos
+  //
+  // O menu é a PRÉVIA do estilo escolhido, então recebe os mesmos
+  // efeitos de tela do jogo. No retrô isso é nada (tema limpo); no
+  // neon, grade synthwave e halos. Aqui não há rio cobrindo a tela,
+  // por isso a camada de fundo do ScreenEffects é habilitada.
   // ----------------------------------------------------------
   buildBackground() {
-    const g = this.add.graphics();
-    g.fillGradientStyle(0x0a1a30, 0x0a1a30, 0x050d1a, 0x050d1a, 1);
-    g.fillRect(0, 0, GAME_CONFIG.width, GAME_CONFIG.height);
-    // O halo difuso é assinatura do tema neon; o retrô é chapado
+    const g = this.add.graphics().setDepth(-20);
+
     if (themeManager.current.uiGlow) {
+      // Neon: base arroxeada synthwave + halo difuso
+      g.fillGradientStyle(0x1a0b34, 0x1a0b34, 0x05070f, 0x05070f, 1);
+      g.fillRect(0, 0, viewport.W, viewport.H);
       g.fillStyle(this.ui.accent, 0.045);
-      g.fillCircle(GAME_CONFIG.width / 2, 300, 260);
+      g.fillCircle(viewport.cx, 300, 260);
+    } else {
+      // Retrô: o gradiente original do menu, sem halo
+      g.fillGradientStyle(0x0a1a30, 0x0a1a30, 0x050d1a, 0x050d1a, 1);
+      g.fillRect(0, 0, viewport.W, viewport.H);
     }
+
+    // No retrô não produz nada (todos os efeitos estão em zero)
+    this.screenFx = new ScreenEffects(this, { backdrop: true });
 
     // Espuma à deriva (pool simples atualizado no update)
     this.foamPool = [];
     for (let i = 0; i < 14; i++) {
       const foam = this.add.image(
-        Phaser.Math.Between(0, GAME_CONFIG.width),
-        Phaser.Math.Between(0, GAME_CONFIG.height),
+        Phaser.Math.Between(0, viewport.W),
+        Phaser.Math.Between(0, viewport.H),
         'foam'
-      ).setAlpha(0.5);
+      ).setAlpha(0.5).setDepth(-15);
       foam.speed = Phaser.Math.Between(20, 60);
       this.foamPool.push(foam);
     }
@@ -86,13 +101,13 @@ export default class MenuScene extends Phaser.Scene {
   flybyPlane() {
     const fromLeft = Math.random() < 0.5;
     const y = Phaser.Math.Between(120, 420);
-    const plane = this.add.image(fromLeft ? -40 : GAME_CONFIG.width + 40, y, 'player')
+    const plane = this.add.image(fromLeft ? -40 : viewport.W + 40, y, 'player')
       .setScale(0.55)
       .setAlpha(0.35)
       .setAngle(fromLeft ? 90 : -90);
     this.tweens.add({
       targets: plane,
-      x: fromLeft ? GAME_CONFIG.width + 60 : -60,
+      x: fromLeft ? viewport.W + 60 : -60,
       duration: Phaser.Math.Between(3500, 5200),
       ease: 'Sine.easeInOut',
       onComplete: () => plane.destroy(),
@@ -103,7 +118,7 @@ export default class MenuScene extends Phaser.Scene {
   // Título centralizado (nome vem de GAME_CONFIG — troca fácil)
   // ----------------------------------------------------------
   buildTitle() {
-    const cx = GAME_CONFIG.width / 2;
+    const cx = viewport.cx;
 
     this.titleText = this.add.text(cx, 138, GAME_CONFIG.title, {
       fontFamily: this.font,
@@ -154,7 +169,7 @@ export default class MenuScene extends Phaser.Scene {
   // Botões do menu
   // ----------------------------------------------------------
   buildMenu() {
-    const cx = GAME_CONFIG.width / 2;
+    const cx = viewport.cx;
 
     // ---------- Jogar / retomar ----------
     // Com partida salva, CONTINUAR é a ação principal e NOVA MISSÃO fica
@@ -202,15 +217,87 @@ export default class MenuScene extends Phaser.Scene {
 
     this.buildAircraftPicker(cx);
 
-    this.makeButton(cx, 700, 240, 46, 'CONFIGURAÇÕES', () => this.openSettings(), { fontSize: 17 });
-    this.makeButton(cx, 752, 240, 46, 'COMO JOGAR', () => this.openHelp(), { fontSize: 17 });
+    this.makeButton(cx, 696, 240, 46, 'CONFIGURAÇÕES', () => this.openSettings(), { fontSize: 17 });
+    this.makeButton(cx, 744, 240, 46, 'COMO JOGAR', () => this.openHelp(), { fontSize: 17 });
 
     // Tela cheia. O navegador só permite entrar em tela cheia a partir
     // de um gesto do usuário, por isso é um botão (e a tecla F) em vez
     // de algo automático ao abrir o jogo.
-    this.fullscreenBtn = this.makeButton(cx, 826, 240, 42, '', () => this.toggleFullscreen(), { fontSize: 15 });
+    this.fullscreenBtn = this.makeButton(cx, 792, 240, 42, '', () => this.toggleFullscreen(), { fontSize: 15 });
     this.refreshFullscreenLabel();
     this.input.keyboard.on('keydown-F', () => this.toggleFullscreen());
+
+    // Sair. Confirmação em duas etapas, como os outros botões sem volta.
+    this.quitArmed = false;
+    this.quitBtn = this.makeButton(cx, 840, 240, 42, 'SAIR', () => this.confirmQuit(), { fontSize: 15 });
+  }
+
+  /**
+   * Sair do jogo, em duas etapas para não fechar por clique acidental.
+   */
+  confirmQuit() {
+    if (!this.quitArmed) {
+      this.quitArmed = true;
+      this.quitBtn.setLabel('CONFIRMAR SAÍDA?');
+      this.time.delayedCall(2500, () => {
+        this.quitArmed = false;
+        if (this.quitBtn && this.quitBtn.active) this.quitBtn.setLabel('SAIR');
+      });
+      return;
+    }
+    this.quitGame();
+  }
+
+  /**
+   * Encerra a sessão.
+   *
+   * Um jogo de navegador não controla a própria janela: `window.close()`
+   * só funciona em abas abertas por script, e o navegador ignora a
+   * chamada em silêncio no caso normal. Então a saída é em camadas:
+   * larga a tela cheia, para o áudio, tenta fechar e — se a aba
+   * continuar viva — mostra uma tela de despedida honesta em vez de
+   * fingir que o botão não fez nada.
+   */
+  quitGame() {
+    if (this.scale.isFullscreen) this.scale.stopFullscreen();
+    audioManager.stopAll();
+
+    try {
+      window.close();
+    } catch (err) {
+      // Bloqueado pelo navegador: a tela de despedida cobre o caso
+    }
+
+    // Se a aba ainda existe no próximo frame, o fechamento foi negado
+    this.time.delayedCall(150, () => {
+      if (!this.scene.isActive()) return;
+      this.showFarewell();
+    });
+  }
+
+  /** Tela de despedida: o jogo para, e fechar a aba fica com o usuário. */
+  showFarewell() {
+    const { container, cx, cy } = this.makePanel('ATÉ A PRÓXIMA', 300);
+
+    const hs = saveManager.data.highScore;
+    const lines = [
+      hs > 0 ? `Seu recorde: ${hs.toLocaleString('pt-BR')} pontos` : 'Volte para marcar seu primeiro recorde.',
+      '',
+      'O navegador não permite que a página feche a si mesma,',
+      'então basta fechar esta aba.',
+    ];
+
+    lines.forEach((text, i) => {
+      container.add(this.add.text(cx, cy - 66 + i * 24, text, {
+        fontFamily: this.font,
+        fontSize: i === 0 ? '16px' : '13px',
+        color: i === 0 ? '#2ecc71' : this.ui.dimText,
+      }).setOrigin(0.5));
+    });
+
+    container.add(this.makeButton(cx, cy + 96, 200, 44, 'VOLTAR', () => {
+      this.closeOverlay();
+    }, { primary: true, fontSize: 16 }));
   }
 
   toggleFullscreen() {
@@ -272,7 +359,7 @@ export default class MenuScene extends Phaser.Scene {
   }
 
   buildFooter() {
-    const cx = GAME_CONFIG.width / 2;
+    const cx = viewport.cx;
     this.add.text(cx, 910, `${GAME_CONFIG.title}: ${GAME_CONFIG.subtitle}`, {
       fontFamily: this.font,
       fontSize: '13px',
@@ -400,11 +487,11 @@ export default class MenuScene extends Phaser.Scene {
   makePanel(titleText, height) {
     this.closeOverlay(); // garante um painel por vez
 
-    const cx = GAME_CONFIG.width / 2;
-    const cy = GAME_CONFIG.height / 2;
+    const cx = viewport.cx;
+    const cy = viewport.cy;
     const container = this.add.container(0, 0).setDepth(100);
 
-    const dim = this.add.rectangle(cx, cy, GAME_CONFIG.width, GAME_CONFIG.height, 0x000000, 0.72)
+    const dim = this.add.rectangle(cx, cy, viewport.W, viewport.H, 0x000000, 0.72)
       .setInteractive(); // bloqueia cliques no fundo
     const panel = this.add.graphics();
     panel.fillStyle(0x0a1a30, 0.98);
@@ -537,7 +624,9 @@ export default class MenuScene extends Phaser.Scene {
   }
 
   openHelp() {
-    const { container, cx, cy } = this.makePanel('COMO JOGAR', 560);
+    // Altura acompanha a lista: com a linha de SAIR, 560 encostava o
+    // último texto no botão FECHAR.
+    const { container, cx, cy } = this.makePanel('COMO JOGAR', 620);
     const lines = [
       ['PILOTAR', 'A / D ou ← / → (também WASD)'],
       ['ACELERAR', 'W ou ↑  •  DESACELERAR: S ou ↓'],
@@ -545,6 +634,7 @@ export default class MenuScene extends Phaser.Scene {
       ['BOMBA', 'Shift esquerdo'],
       ['PAUSAR', 'Esc ou P   •   SOM: M'],
       ['TELA CHEIA', 'F (a qualquer momento)'],
+      ['SAIR', 'Botão SAIR no menu principal'],
       ['', ''],
       ['NO CELULAR', 'Joystick à esquerda, botões à direita.'],
       ['', ''],
@@ -557,7 +647,7 @@ export default class MenuScene extends Phaser.Scene {
     ];
 
     const textObjs = lines.map(([k, v], i) => {
-      const y = cy - 236 + i * 30;
+      const y = cy - 268 + i * 30;
       const keyText = this.add.text(cx - 200, y, k, {
         fontFamily: this.font, fontSize: '15px',
         fontStyle: 'bold', color: '#ffd54f',
@@ -569,7 +659,7 @@ export default class MenuScene extends Phaser.Scene {
     }).flat();
 
     container.add(textObjs);
-    container.add(this.makeButton(cx, cy + 236, 200, 44, 'FECHAR', () => this.closeOverlay(), { primary: true, fontSize: 16 }));
+    container.add(this.makeButton(cx, cy + 272, 200, 44, 'FECHAR', () => this.closeOverlay(), { primary: true, fontSize: 16 }));
   }
 
   update(time, delta) {
@@ -577,9 +667,9 @@ export default class MenuScene extends Phaser.Scene {
     const dt = delta / 1000;
     for (const foam of this.foamPool) {
       foam.y += foam.speed * dt;
-      if (foam.y > GAME_CONFIG.height + 20) {
+      if (foam.y > viewport.H + 20) {
         foam.y = -20;
-        foam.x = Phaser.Math.Between(0, GAME_CONFIG.width);
+        foam.x = Phaser.Math.Between(0, viewport.W);
       }
     }
   }

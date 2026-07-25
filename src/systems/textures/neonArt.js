@@ -138,54 +138,80 @@ const PLAYER_MODELS = {
   },
 };
 
+/**
+ * Halo desenhado NA TEXTURA, em passadas de alpha decrescente.
+ *
+ * Post-FX de brilho é aplicado por objeto e custa uma passada de
+ * render em cada um, então é reservado para poucos alvos (jogador,
+ * núcleo do chefe, coletáveis). Para todo o resto, o halo assado na
+ * textura entrega o mesmo efeito de graça — e funciona igual no
+ * fallback Canvas, onde shaders não existem.
+ */
+function halo(g, color, drawShape) {
+  [[7, 0.05], [4, 0.09], [2, 0.2]].forEach(([width, alpha]) => {
+    g.lineStyle(width, color, alpha);
+    drawShape(g);
+  });
+}
+
 function buildAircraft(f) {
   // Modelo escolhido pelo jogador (ver AIRCRAFT.neon)
   const model = PLAYER_MODELS[themeManager.aircraft.id] || PLAYER_MODELS.interceptor;
   f.make('player', 48, 48, model);
 
+  // Sombra difusa em camadas (o retrô usa um bloco duro de pixels)
   f.make('shadow', 48, 20, (g) => {
-    g.fillStyle(0x000000, 0.3);
-    g.fillEllipse(24, 10, 44, 14);
+    g.fillStyle(0x000000, 0.12);
+    g.fillEllipse(24, 10, 48, 18);
+    g.fillStyle(0x000000, 0.2);
+    g.fillEllipse(24, 10, 40, 13);
+    g.fillStyle(0x000000, 0.28);
+    g.fillEllipse(24, 10, 28, 9);
   });
 
-  // Barco-patrulha (56×42)
+  // Barco-patrulha (56×42) — casco escuro com contorno de ameaça
   f.make('boat', 56, 42, (g) => {
-    g.fillStyle(0x4a5a4a, 1);
+    halo(g, RED, (gg) => gg.strokeRoundedRect(3, 12, 50, 22, 8));
+    g.fillStyle(0x1c2620, 1);
     g.fillRoundedRect(3, 12, 50, 22, 8);
-    g.lineStyle(2, 0x2a352a, 1);
+    g.lineStyle(1.5, RED, 0.85);
     g.strokeRoundedRect(3, 12, 50, 22, 8);
-    g.fillStyle(0x5f705c, 1);
+    g.fillStyle(0x2c3a30, 1);
     g.fillRoundedRect(8, 14, 40, 8, 3);
-    g.fillStyle(0x6b7d68, 1);
+    g.fillStyle(0x39493c, 1);
     g.fillRoundedRect(20, 3, 17, 13, 3);
-    g.fillStyle(GLASS, 0.9);
+    g.lineStyle(1, ORANGE, 0.7);
+    g.strokeRoundedRect(20, 3, 17, 13, 3);
+    g.fillStyle(GLASS, 0.85);
     g.fillRect(23, 6, 11, 4);
-    g.fillStyle(0x2a352a, 1);
+    g.fillStyle(0x101812, 1);
     g.fillRect(45, 19, 9, 4);
-    g.fillCircle(45, 21, 3.5);
-    g.lineStyle(2, WHITE, 0.35);
+    g.fillStyle(ORANGE, 0.9);
+    g.fillCircle(45, 21, 3);
+    g.lineStyle(2, WHITE, 0.28);
     g.lineBetween(4, 36, 12, 39);
     g.lineBetween(10, 36, 20, 40);
   });
 
   // Helicóptero de ataque (46×40) + hélice
   f.make('heli', 46, 40, (g) => {
-    g.fillStyle(0x5a4a3a, 1);
+    halo(g, ORANGE, (gg) => gg.strokeEllipse(19, 20, 32, 21));
+    g.fillStyle(0x241d16, 1);
     g.fillRect(31, 16, 13, 6);
     g.fillTriangle(43, 13, 43, 25, 38, 19);
-    g.fillStyle(0x6b5a41, 1);
+    g.fillStyle(0x2b2318, 1);
     g.fillEllipse(19, 20, 32, 21);
-    g.lineStyle(2, 0x3a2f22, 1);
+    g.lineStyle(1.5, ORANGE, 0.85);
     g.strokeEllipse(19, 20, 32, 21);
-    g.fillStyle(GLASS, 0.9);
+    g.fillStyle(GLASS, 0.85);
     g.fillEllipse(9, 19, 10, 12);
-    g.fillStyle(0x3a2f22, 1);
+    g.fillStyle(0x141009, 1);
     g.fillRect(14, 29, 10, 3);
-    g.lineStyle(2, 0x2a2018, 1);
+    g.lineStyle(1.5, 0x6b5a41, 1);
     g.lineBetween(8, 33, 8, 36);
     g.lineBetween(28, 33, 28, 36);
     g.lineBetween(4, 36, 33, 36);
-    g.fillStyle(0x2a2018, 1);
+    g.fillStyle(0x141009, 1);
     g.fillRect(17, 7, 4, 6);
   });
 
@@ -356,20 +382,28 @@ function buildCapitalShips(f) {
 // Projéteis
 // ------------------------------------------------------------
 function buildProjectiles(f) {
-  f.make('proj-player', 6, 18, (g) => {
-    g.fillStyle(CYAN, 0.55);
-    g.fillRoundedRect(0, 0, 6, 18, 3);
+  // Traçante: o halo é assado na textura porque há até 30 projéteis
+  // simultâneos — post-FX em cada um seria caro sem ganho visual.
+  f.make('proj-player', 10, 24, (g) => {
+    g.fillStyle(CYAN, 0.1);
+    g.fillRoundedRect(0, 0, 10, 24, 5);
+    g.fillStyle(CYAN, 0.22);
+    g.fillRoundedRect(2, 1, 6, 22, 3);
+    g.fillStyle(CYAN, 0.7);
+    g.fillRoundedRect(3, 2, 4, 20, 2);
     g.fillStyle(WHITE, 1);
-    g.fillRoundedRect(2, 2, 2, 14, 1);
+    g.fillRoundedRect(4, 3, 2, 18, 1);
   });
 
-  f.make('proj-enemy', 10, 10, (g) => {
-    g.fillStyle(RED, 0.5);
-    g.fillCircle(5, 5, 5);
+  f.make('proj-enemy', 14, 14, (g) => {
+    g.fillStyle(RED, 0.12);
+    g.fillCircle(7, 7, 7);
+    g.fillStyle(RED, 0.35);
+    g.fillCircle(7, 7, 5);
     g.fillStyle(ORANGE, 1);
-    g.fillCircle(5, 5, 3);
+    g.fillCircle(7, 7, 3);
     g.fillStyle(WHITE, 1);
-    g.fillCircle(5, 5, 1.5);
+    g.fillCircle(7, 7, 1.4);
   });
 
   f.make('proj-missile', 8, 16, (g) => {

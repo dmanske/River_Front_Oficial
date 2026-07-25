@@ -14,6 +14,13 @@
 //
 // A troca regenera todas as texturas (ver TextureFactory) e
 // reinicia a cena atual, então nada fica com arte misturada.
+//
+// IMPORTANTE — o tema não é só o conjunto de sprites. O bloco
+// `world` abaixo comanda como o RIO e o TERRENO são pintados
+// (ver src/systems/RiverPainter.js) e quais efeitos de tela
+// entram (ver src/ui/ScreenEffects.js). O rio ocupa quase toda
+// a tela: sem diferenciá-lo, trocar de tema mudava pouca coisa
+// aos olhos do jogador, por mais que os sprites fossem outros.
 // ============================================================
 
 import saveManager from './SaveManager.js';
@@ -39,11 +46,30 @@ export const THEMES = {
       text: '#ffffff',
       dimText: '#a8a8a8',
     },
+    // ---- Direção de arte do mundo ----
+    // O retrô é a REFERÊNCIA: nada aqui liga efeito nenhum. O rio, a
+    // HUD e a tela são desenhados exatamente como sempre foram.
+    world: {
+      glowEdges: false,
+      waterGrid: false,
+      decoDensity: 1,
+    },
+    // ---- Efeitos de tela ---- (nenhum: imagem limpa, como no original)
+    screen: {
+      vignette: 0,
+      bloom: 0,
+      gridFloor: false,
+    },
+    // ---- HUD ---- (barras chapadas de canto reto, sem brilho)
+    hud: {
+      glow: false,
+      panelAlpha: 0.85,
+    },
   },
   neon: {
     id: 'neon',
     label: 'Neon Moderno',
-    hint: 'Vetorial luminoso, contornos ciano',
+    hint: 'Vetorial luminoso, grade synthwave e brilho',
     font: '"Segoe UI", Roboto, Arial, sans-serif',
     roundedUi: true,
     uiGlow: true,
@@ -54,6 +80,20 @@ export const THEMES = {
       panelAlpha: 0.96,
       text: '#ffffff',
       dimText: '#9fb3c8',
+    },
+    world: {
+      waterGrid: true,    // grade luminosa escorrendo na água
+      glowEdges: true,    // halo em várias passadas na linha d'água
+      decoDensity: 1.2,
+    },
+    screen: {
+      vignette: 0.5,
+      bloom: 0.22,        // halos difusos nos cantos
+      gridFloor: true,    // horizonte em grade atrás do cenário
+    },
+    hud: {
+      glow: true,
+      panelAlpha: 0.55,
     },
   },
 };
@@ -99,6 +139,45 @@ class ThemeManager {
   /** Paleta de interface do tema. */
   get ui() {
     return this.current.ui;
+  }
+
+  /** Direção de arte do mundo (rio, terreno, correnteza). */
+  get world() {
+    return this.current.world;
+  }
+
+  /** Efeitos de tela do tema (vinheta, bloom, grade de fundo). */
+  get screen() {
+    return this.current.screen;
+  }
+
+  /** Estilo da HUD do tema. */
+  get hud() {
+    return this.current.hud;
+  }
+
+  /**
+   * Aplica brilho (post-FX) a um objeto, se o tema pedir e o
+   * renderizador permitir.
+   *
+   * Só funciona em WebGL — no fallback Canvas o pipeline de FX não
+   * existe e chamar `postFX` lançaria. Como o glow é enfeite e não
+   * informação de jogo, ignorar em silêncio é o comportamento certo.
+   *
+   * Usado com parcimônia (jogador, núcleo do chefe, coletáveis): o
+   * brilho é por objeto e custa uma passada de render em cada um.
+   */
+  applyGlow(obj, color, outerStrength = 2, innerStrength = 0) {
+    if (!obj || !this.current.world.glowEdges) return false;
+    const scene = obj.scene;
+    if (!scene || !scene.renderer || scene.renderer.type !== Phaser.WEBGL) return false;
+    if (!obj.postFX) return false;
+    try {
+      obj.postFX.addGlow(color, outerStrength, innerStrength);
+      return true;
+    } catch (err) {
+      return false; // driver sem suporte ao pipeline: segue sem brilho
+    }
   }
 
   /** Persiste o tema escolhido. Retorna true se mudou de verdade. */

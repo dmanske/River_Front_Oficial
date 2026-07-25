@@ -6,6 +6,8 @@
 
 import { GAME_CONFIG } from '../config.js';
 import saveManager from '../systems/SaveManager.js';
+import viewport from '../systems/Viewport.js';
+import themeManager from '../systems/ThemeManager.js';
 
 export default class Player {
   constructor(scene, x, y) {
@@ -37,6 +39,10 @@ export default class Player {
     this.sprite.setScale(this.baseScale);
     this.sprite.body.setSize(this.cfg.bodySize.w, this.cfg.bodySize.h);
     this.sprite.setCollideWorldBounds(true);
+    // Halo no tema neon (ignorado no retrô e no fallback Canvas). O
+    // jogador é o único objeto permanente com post-FX: é o que garante
+    // que ele nunca se perca de vista contra a água luminosa.
+    themeManager.applyGlow(this.sprite, themeManager.ui.accent, 1.8, 0);
 
     // Rastro do motor (limitado e sensível à opção de reduzir partículas)
     const reduced = saveManager.data.settings.reduceParticles;
@@ -98,9 +104,13 @@ export default class Player {
     this.vx = Phaser.Math.Clamp(this.vx, -cfg.lateralMaxSpeed, cfg.lateralMaxSpeed);
 
     this.sprite.x += this.vx * dt;
-    // Limites da tela (as margens do rio são verificadas pela cena)
-    if (this.sprite.x < 18) { this.sprite.x = 18; this.vx = 0; }
-    if (this.sprite.x > GAME_CONFIG.width - 18) { this.sprite.x = GAME_CONFIG.width - 18; this.vx = 0; }
+    // Limites da COLUNA DE JOGO (as margens do rio são verificadas pela
+    // cena). Em telas largas o mundo é maior, mas o avião não pode voar
+    // sobre a margem distante: o alcance lateral é parte do balanceamento.
+    const minX = viewport.playLeft + 18;
+    const maxX = viewport.playRight - 18;
+    if (this.sprite.x < minX) { this.sprite.x = minX; this.vx = 0; }
+    if (this.sprite.x > maxX) { this.sprite.x = maxX; this.vx = 0; }
 
     // Inclinação visual proporcional à velocidade lateral
     const targetAngle = (this.vx / cfg.lateralMaxSpeed) * cfg.maxTiltDeg;
@@ -189,7 +199,7 @@ export default class Player {
     this.doubleShotUntil = 0;
     this.stopBlink();
 
-    const x = GAME_CONFIG.width / 2;
+    const x = viewport.cx;
     this.sprite
       .setPosition(x, this.cfg.y)
       .setVisible(true)

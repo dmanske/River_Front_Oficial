@@ -4,6 +4,7 @@
 // ============================================================
 
 import { GAME_CONFIG } from '../config.js';
+import themeManager from '../systems/ThemeManager.js';
 
 export const POWERUP_TYPES = {
   // O depósito de combustível é uma instalação fixa e ALTA: a hitbox
@@ -33,6 +34,10 @@ export default class PowerUp extends Phaser.Physics.Arcade.Image {
     this.baseX = x;
     this.seed = Math.random() * 100;
     this.pulseTween = null;
+    // Halo no tema neon. Aplicado aqui (e não no spawn) porque o objeto
+    // vem de um pool: adicionar o efeito a cada reativação empilharia
+    // uma passada de post-FX por spawn.
+    themeManager.applyGlow(this, 0x2ecc71, 1.6, 0);
   }
 
   spawn(x, y, type) {

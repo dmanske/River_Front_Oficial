@@ -7,6 +7,7 @@
 // pois os overlaps são registrados uma única vez no create.
 // ============================================================
 
+import viewport from '../systems/Viewport.js';
 import { GAME_CONFIG } from '../config.js';
 
 const MODULE_W = 100; // largura da textura bridge-module
@@ -46,7 +47,7 @@ export default class Bridge {
     this.group.getChildren().forEach((m) => {
       if (!m.active) return;
       m.y += dy;
-      if (m.y > GAME_CONFIG.height + 60) {
+      if (m.y > viewport.H + 60) {
         this.group.killAndHide(m);
         m.body.enable = false;
         return;

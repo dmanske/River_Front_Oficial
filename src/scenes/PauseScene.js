@@ -3,7 +3,7 @@
 // Continuar, reiniciar, som e voltar ao menu. ESC/P retomam.
 // ============================================================
 
-import { GAME_CONFIG } from '../config.js';
+import viewport from '../systems/Viewport.js';
 import saveManager from '../systems/SaveManager.js';
 import audioManager from '../systems/AudioManager.js';
 import textButton from '../ui/textButton.js';
@@ -21,8 +21,10 @@ export default class PauseScene extends Phaser.Scene {
   create() {
     audioManager.init(this);
     themeManager.applyToCamera(this.cameras.main);
-    const W = GAME_CONFIG.width;
-    const H = GAME_CONFIG.height;
+    // Dimensões REAIS da tela: o painel precisa cobrir o mundo
+    // inteiro, que em telas largas é maior que a coluna de jogo.
+    const W = viewport.W;
+    const H = viewport.H;
 
     this.add.rectangle(W / 2, H / 2, W, H, 0x000000, 0.62);
     this.add.rectangle(W / 2, H / 2, 360, 496, 0x0a1628, 0.96)

@@ -6,6 +6,7 @@
 // retoma imediatamente (sem tela de carregamento).
 // ============================================================
 
+import viewport from '../systems/Viewport.js';
 import { GAME_CONFIG } from '../config.js';
 import audioManager from '../systems/AudioManager.js';
 import textButton from '../ui/textButton.js';
@@ -22,8 +23,10 @@ export default class UpgradeScene extends Phaser.Scene {
     // A cena é reaproveitada (não recriada) a cada setor concluído: sem
     // isto, "chosen" ficava true da vez anterior e travava a seleção.
     this.chosen = false;
-    const W = GAME_CONFIG.width;
-    const H = GAME_CONFIG.height;
+    // Dimensões REAIS da tela: o painel precisa cobrir o mundo
+    // inteiro, que em telas largas é maior que a coluna de jogo.
+    const W = viewport.W;
+    const H = viewport.H;
     const game = this.scene.get('Game');
 
     this.add.rectangle(W / 2, H / 2, W, H, 0x000000, 0.62);

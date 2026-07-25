@@ -13,6 +13,7 @@ import { GAME_CONFIG, BIOMES, biomeForSector } from '../config.js';
 import saveManager from '../systems/SaveManager.js';
 import audioManager from '../systems/AudioManager.js';
 import themeManager from '../systems/ThemeManager.js';
+import viewport from '../systems/Viewport.js';
 import LevelGenerator from '../systems/LevelGenerator.js';
 import DifficultyManager from '../systems/DifficultyManager.js';
 import EnemySpawner from '../systems/EnemySpawner.js';
@@ -25,6 +26,7 @@ import Bridge from '../entities/Bridge.js';
 import Boss from '../entities/Boss.js';
 import HUD from '../ui/HUD.js';
 import MobileControls from '../ui/MobileControls.js';
+import ScreenEffects from '../ui/ScreenEffects.js';
 
 const MAX_ENEMIES_PER_TYPE = 8;
 
@@ -131,7 +133,7 @@ export default class GameScene extends Phaser.Scene {
     this.enemyPool = { BOAT: [], HELI: [], JET: [], TURRET: [], MISSILE: [], WARSHIP: [] };
 
     // ---------- Jogador ----------
-    this.player = new Player(this, GAME_CONFIG.width / 2, GAME_CONFIG.player.y);
+    this.player = new Player(this, viewport.cx, GAME_CONFIG.player.y);
     this.player.invulnerableUntil = this.time.now + 2000; // graça de spawn
 
     // ---------- Interface e sistemas ----------
@@ -147,6 +149,11 @@ export default class GameScene extends Phaser.Scene {
     };
     this.setupKeyboard();
     this.mobileControls = new MobileControls(this, this.inputState);
+
+    // ---------- Camada de tela do tema ----------
+    // Criada depois da HUD para os efeitos ficarem entre o mundo e a
+    // interface. No tema retrô não gera objeto nenhum (tema limpo).
+    this.screenFx = new ScreenEffects(this);
 
     // ---------- Combustível garantido ----------
     this.nextFuelDist = GAME_CONFIG.fuel.firstDepotMaxDist;
@@ -286,9 +293,9 @@ export default class GameScene extends Phaser.Scene {
       if (enemy.active) enemy.update(dt, time, this.scrollSpeed);
     }
 
-    this.playerProjectiles.getChildren().forEach((p) => p.checkOutOfBounds(CFG.width, CFG.height));
+    this.playerProjectiles.getChildren().forEach((p) => p.checkOutOfBounds(viewport.W, viewport.H));
     this.enemyProjectiles.getChildren().forEach((p) => {
-      p.checkOutOfBounds(CFG.width, CFG.height);
+      p.checkOutOfBounds(viewport.W, viewport.H);
       if (p.active && p.homing) this.steerHomingMissile(p, dt, time);
     });
     this.updatePowerUps(dt, time);
@@ -726,8 +733,10 @@ export default class GameScene extends Phaser.Scene {
     const pu = this.powerUps.get();
     if (!pu) return;
     pu.spawn(
-      Phaser.Math.Clamp(x, 40, GAME_CONFIG.width - 40),
-      Phaser.Math.Clamp(y, -30, GAME_CONFIG.height - 200),
+      // Itens nascem dentro da coluna de jogo: fora dela o avião
+      // não alcança, e o coletável seria um engodo.
+      Phaser.Math.Clamp(x, viewport.playLeft + 40, viewport.playRight - 40),
+      Phaser.Math.Clamp(y, -30, viewport.H - 200),
       type,
     );
   }
@@ -751,7 +760,7 @@ export default class GameScene extends Phaser.Scene {
         }
       }
 
-      if (pu.y > GAME_CONFIG.height + 40) pu.deactivate();
+      if (pu.y > viewport.H + 40) pu.deactivate();
     });
   }
 
@@ -1354,5 +1363,35 @@ export default class GameScene extends Phaser.Scene {
     audioManager.stopAll();
     this.lowFuelWarned = false; // refaz o gatilho de borda do alerta ao retomar, se o combustível continuar baixo
     this.scene.pause();
+  }
+
+  // ==========================================================
+  // Redimensionamento da janela / tela cheia
+  // ==========================================================
+  /**
+   * Reajusta a partida a uma tela de largura diferente SEM reiniciar.
+   * Entrar em tela cheia no meio de um setor não pode custar o
+   * progresso, então nada aqui recria a cena: o rio é reposicionado
+   * e repintado, e a interface é reancorada.
+   *
+   * Chamado por main.js (ver wireViewportResize).
+   */
+  handleViewportResize() {
+    if (this.level) this.level.handleResize();
+    if (this.hud) this.hud.handleResize();
+    if (this.screenFx) this.screenFx.handleResize();
+
+    // Os controles touch são ancorados nas bordas da tela: reconstruí-los
+    // é mais simples (e menos sujeito a erro) que mover cada peça.
+    if (this.mobileControls && this.mobileControls.visible) {
+      this.mobileControls.rebuild();
+    }
+
+    // O avião pode ter ficado fora da coluna nova
+    if (this.player && this.player.alive) {
+      this.player.sprite.x = Phaser.Math.Clamp(
+        this.player.sprite.x, viewport.playLeft + 18, viewport.playRight - 18,
+      );
+    }
   }
 }
