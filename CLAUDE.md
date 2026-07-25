@@ -3,6 +3,34 @@
 Arcade de combate aéreo com rolagem vertical, homenagem ao River Raid (Atari 2600, 1982).
 Phaser 3 + ES Modules, **sem bundler e sem `package.json`** — é servido como arquivos estáticos.
 
+---
+
+## ⚠️ REGRA OBRIGATÓRIA: remontar o app antes de commitar
+
+O `Sky Strike.app` **é versionado** e contém uma CÓPIA do jogo em
+`Contents/Resources/game/`. Ele não lê o `src/` — é um retrato do código no momento em que
+foi montado.
+
+**Se você mexeu em `src/`, `assets/`, `vendor/`, `index.html` ou `styles.css`, rode:**
+
+```bash
+./tools/make_app.sh
+```
+
+E inclua o `Sky Strike.app` no mesmo commit.
+
+Sem isso o repositório fica inconsistente: o código está novo, mas quem clonar e clicar no
+app joga a versão antiga — sem nenhum sinal de que está desatualizado. É uma falha
+silenciosa, e é por isso que a regra é dura.
+
+Existe um guardião opcional que barra esse commit automaticamente:
+
+```bash
+./tools/install-hooks.sh
+```
+
+---
+
 ## Rodar
 
 ```bash

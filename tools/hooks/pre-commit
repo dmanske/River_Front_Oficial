@@ -1,0 +1,57 @@
+#!/bin/bash
+# ============================================================
+# Guardião: impede commitar código do jogo sem remontar o app.
+#
+# O "Sky Strike.app" é versionado e carrega uma CÓPIA do jogo em
+# Contents/Resources/game/. Se o código mudar e o app não for
+# remontado, o repositório fica inconsistente de forma SILENCIOSA:
+# quem clonar e clicar no app joga a versão antiga, sem nenhum
+# aviso. Documentação sozinha não segura isso — daí o hook.
+#
+# Instale com: ./tools/install-hooks.sh
+# Pular numa emergência: git commit --no-verify
+# ============================================================
+
+APP_JOGO="Sky Strike.app/Contents/Resources/game"
+
+# Sem o app montado não há o que verificar (clone recém-feito, por exemplo)
+[ -d "$APP_JOGO" ] || exit 0
+
+desatualizados=""
+
+# Compara o conteúdo ESTAGIADO (não o do disco) com a cópia dentro do app:
+# é o conteúdo estagiado que vai para o commit.
+while IFS= read -r arquivo; do
+  case "$arquivo" in
+    src/*|assets/*|vendor/*|index.html|styles.css) ;;
+    *) continue ;;
+  esac
+
+  destino="$APP_JOGO/$arquivo"
+  if [ ! -f "$destino" ] || ! git show ":$arquivo" 2>/dev/null | cmp -s - "$destino"; then
+    desatualizados="$desatualizados  $arquivo"$'\n'
+  fi
+done < <(git diff --cached --name-only --diff-filter=ACM)
+
+[ -z "$desatualizados" ] && exit 0
+
+cat >&2 <<MENSAGEM
+
+  ❌ Commit bloqueado: o Sky Strike.app está desatualizado.
+
+  Estes arquivos vão no commit, mas a cópia dentro do app é diferente:
+
+$desatualizados
+  O app contém uma CÓPIA do jogo — ele não lê o src/. Sem remontar,
+  quem clonar o repositório vai jogar a versão antiga sem perceber.
+
+  Corrija com:
+
+      ./tools/make_app.sh
+      git add "Sky Strike.app"
+
+  E commite de novo. (Para pular: git commit --no-verify)
+
+MENSAGEM
+
+exit 1
